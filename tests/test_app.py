@@ -72,6 +72,14 @@ class ManagerApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"count": 2, "players": ["Lucas", "+S_ll_A"]})
 
+    def test_player_list_still_refreshes_after_log_buffer_is_full(self):
+        manager.processes["paper"] = FakeProcess()
+        for i in range(manager.MAX_LOG):
+            manager.addlog("paper", f"old line {i}")
+        response = self.client.get("/api/players", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["players"], ["Lucas", "+S_ll_A"])
+
     def test_graceful_stops_use_correct_console_commands(self):
         manager.processes["paper"] = FakeProcess()
         manager.processes["geyser"] = FakeProcess()
