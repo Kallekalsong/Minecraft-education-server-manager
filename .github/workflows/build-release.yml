@@ -25,13 +25,13 @@ jobs:
           Set-Content app.py $source -NoNewline
       - name: Build executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name MinecraftServerManager --add-data "docs;docs" app.py
-      - name: Publish versioned release
+      - name: Generate SHA-256 checksum\n        shell: pwsh\n        run: |\n          $hash = (Get-FileHash dist/MinecraftServerManager.exe -Algorithm SHA256).Hash.ToLower()\n          "$hash  MinecraftServerManager.exe" | Set-Content dist/MinecraftServerManager.exe.sha256\n      - name: Publish versioned release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           target_commitish: main
           name: Minecraft Server Manager v1.0.${{ github.run_number }}
-          files: dist/MinecraftServerManager.exe
+          files: |\n            dist/MinecraftServerManager.exe\n            dist/MinecraftServerManager.exe.sha256
           generate_release_notes: true
       - uses: actions/upload-artifact@v4
         with:
