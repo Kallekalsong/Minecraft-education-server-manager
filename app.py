@@ -6,7 +6,8 @@ import requests
 
 APP_VERSION = "1.0.0"
 REPO = "Kallekalsong/Minecraft-education-server-manager"
-BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent\nRESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE))
+BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE))
 CONFIG_FILE = BASE / "config.json"
 DEFAULTS = {"server_dir": r"C:\\EduMinecraft", "java": r"C:\\Program Files\\Eclipse Adoptium\\jdk-25.0.5.10002-hotspot\\bin\\java.exe", "paper_jar": "paper-26.3-277.jar", "geyser_dir": r"C:\\EduMinecraft\\EduGeyser", "geyser_jar": "EduGeyser-Standalone.jar"}
 def load_config():
@@ -17,7 +18,8 @@ def load_config():
     CONFIG_FILE.write_text(json.dumps(c,indent=2),encoding="utf-8")
     return c
 cfg=load_config()
-app=Flask(__name__, static_folder=None)\napp.config["MAX_CONTENT_LENGTH"]=100*1024*1024
+app=Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"]=100*1024*1024
 processes={"paper":None,"geyser":None}
 logs={"paper":[],"geyser":[]}
 lock=threading.RLock()
@@ -70,7 +72,12 @@ def launch(which):
     else:
         folder=Path(cfg["geyser_dir"]); jar=folder/cfg["geyser_jar"]
         cmd=[cfg["java"],"-jar",str(jar)]
-    import socket\n    port=25565 if which=="paper" else 19132\n    try:\n        with socket.create_connection(("127.0.0.1",port),timeout=0.35):\n            return False,f"Port {port} is already in use. Stop the server already running in another window before starting it here."\n    except OSError: pass\n    if not Path(cmd[0]).exists(): return False,"Java executable not found. Set its path in config.json."
+    import socket
+    port=25565 if which=="paper" else 19132
+    try:
+        with socket.create_connection(("127.0.0.1",port),timeout=0.35):
+            return False,f"Port {port} is already in use. Stop the server already running in another window before starting it here."
+    except OSError: pass\n    if not Path(cmd[0]).exists(): return False,"Java executable not found. Set its path in config.json."
     if not jar.exists(): return False,f"JAR not found: {jar}"
     try:
         p=subprocess.Popen(cmd,cwd=str(folder),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,creationflags=getattr(subprocess,"CREATE_NEW_PROCESS_GROUP",0))
