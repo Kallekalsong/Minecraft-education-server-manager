@@ -84,27 +84,27 @@ def session():
 def status():
     with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),paper_external=(not alive("paper") and port_open(25565)),geyser_external=(not alive("geyser") and (port_open(19132) or udp_port_in_use(19132))),paper_ready=port_open(25565),geyser_ready=(port_open(19132) and udp_port_in_use(19132)),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
 def launch(which):
-    if alive(which): return False,"Already running"
-    if which=="paper":
-        folder=Path(cfg["server_dir"]); jar=folder/cfg["paper_jar"]
-        cmd=[cfg["java"],"-Xms1G","-Xmx2G","-jar",str(jar),"--nogui"]
-    else:
-        folder=Path(cfg["geyser_dir"]); jar=folder/cfg["geyser_jar"]
-        cmd=[cfg["java"],"-jar",str(jar)]
-    import socket
-    port=25565 if which=="paper" else 19132
-    busy=port_open(port) if which=="paper" else (port_open(port) or udp_port_in_use(port))
-    if busy:
-        return False,f"Port {port} is already in use. Stop the server already running in another window before starting it here."
-    if not Path(cmd[0]).exists(): return False,"Java executable not found. Set its path in config.json."
-    if not jar.exists(): return False,f"JAR not found: {jar}"
-    try:
-        p=subprocess.Popen(cmd,cwd=str(folder),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,creationflags=getattr(subprocess,"CREATE_NEW_PROCESS_GROUP",0))
-        processes[which]=p
-        threading.Thread(target=pump,args=(which,p),daemon=True).start()
-        addlog(which,"Started by Minecraft Server Manager.")
-        return True,"Started"
-    except Exception as e: return False,str(e)
+    with lock:
+        if alive(which): return False,"Already running"
+        if which=="paper":
+            folder=Path(cfg["server_dir"]); jar=folder/cfg["paper_jar"]
+            cmd=[cfg["java"],"-Xms1G","-Xmx2G","-jar",str(jar),"--nogui"]
+        else:
+            folder=Path(cfg["geyser_dir"]); jar=folder/cfg["geyser_jar"]
+            cmd=[cfg["java"],"-jar",str(jar)]
+        port=25565 if which=="paper" else 19132
+        busy=port_open(port) if which=="paper" else (port_open(port) or udp_port_in_use(port))
+        if busy:
+            return False,f"Port {port} is already in use. Stop the server already running in another window before starting it here."
+        if not Path(cmd[0]).exists(): return False,"Java executable not found. Set its path in config.json."
+        if not jar.exists(): return False,f"JAR not found: {jar}"
+        try:
+            p=subprocess.Popen(cmd,cwd=str(folder),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,creationflags=getattr(subprocess,"CREATE_NEW_PROCESS_GROUP",0))
+            processes[which]=p
+            threading.Thread(target=pump,args=(which,p),daemon=True).start()
+            addlog(which,"Started by Minecraft Server Manager.")
+            return True,"Started"
+        except Exception as e: return False,str(e)
 @app.post("/api/start/<which>")
 def start(which):
     if which not in processes:return jsonify(error="Unknown service"),404
@@ -112,12 +112,16 @@ def start(which):
 @app.post("/api/stop/<which>")
 def stop(which):
     if which not in processes:return jsonify(error="Unknown service"),404
-    p=processes.get(which)
-    if not p or p.poll() is not None:return jsonify(ok=True,message="Not running")
-    try:
-        p.stdin.write("stop\n" if which=="paper" else "geyser shutdown\n"); p.stdin.flush()
-        return jsonify(ok=True,message="Stop command sent; waiting for graceful shutdown.")
-    except Exception as e:return jsonify(error=str(e)),500
+    with lock:
+        p=processes.get(which)
+        if not p or p.poll() is not None:
+            external=port_open(25565) if which=="paper" else (port_open(19132) or udp_port_in_use(19132))
+            if external:return jsonify(error=f"{which.title()} is running in another console. Stop it there first; this app cannot safely control it."),409
+            return jsonify(ok=True,message="Not running")
+        try:
+            p.stdin.write("stop\n" if which=="paper" else "geyser shutdown\n"); p.stdin.flush()
+            return jsonify(ok=True,message="Stop command sent; waiting for graceful shutdown.")
+        except Exception as e:return jsonify(error=str(e)),500
 @app.post("/api/command")
 def command():
     data=request.get_json(force=True); which=data.get("service","paper"); cmd=str(data.get("command","")).strip()
@@ -135,9 +139,13 @@ def player():
     if action not in commands:return jsonify(error="Unknown action"),400
     return send_command(commands[action])
 def send_command(cmd):
-    p=processes.get("paper")
-    if not p or p.poll() is not None:return jsonify(error="Paper must be started by this app to send commands. Stop any separately launched Paper instance, then start it here."),409
-    p.stdin.write(cmd+"\n");p.stdin.flush();return jsonify(ok=True,command=cmd)
+    with lock:
+        p=processes.get("paper")
+        if not p or p.poll() is not None:return jsonify(error="Paper must be started by this app to send commands. Stop any separately launched Paper instance, then start it here."),409
+        try:
+            p.stdin.write(cmd+"\n");p.stdin.flush()
+            return jsonify(ok=True,command=cmd)
+        except Exception as e:return jsonify(error=str(e)),409
 @app.post("/api/upload")
 def upload():
     if alive("paper") or port_open(25565):
