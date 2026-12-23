@@ -179,6 +179,12 @@ def get_players():
 @app.get("/api/logs")
 def getlogs():
     with lock:return jsonify(logs=logs)
+@app.post("/api/logs/clear")
+def clear_logs():
+    with lock:
+        logs["paper"].clear()
+        logs["geyser"].clear()
+    return jsonify(ok=True,message="Console logs cleared.")
 @app.get("/api/update")
 def update_check():
     try:
