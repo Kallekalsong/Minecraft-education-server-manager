@@ -1,4 +1,6 @@
+import hashlib
 import io
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,6 +32,25 @@ class FakeProcess:
         return self.returncode
 
 
+class FakeProcessOutput:
+    def __init__(self, value):
+        self.stdout = io.StringIO(value)
+
+
+class FakeResponse:
+    def __init__(self, payload=None, content=b"", status_code=200):
+        self.payload = payload or {}
+        self.content = content
+        self.status_code = status_code
+
+    def json(self):
+        return self.payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
 class ManagerApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -53,6 +74,20 @@ class ManagerApiTests(unittest.TestCase):
         response = self.client.get("/api/session", base_url="http://127.0.0.1:8765")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["token"], "test-secret")
+
+    def test_static_dashboard_and_cors(self):
+        page = self.client.get("/")
+        script = self.client.get("/app.js")
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(script.status_code, 200)
+        response = self.client.get("/api/health", headers={"Origin": "https://kallekalsong.github.io"})
+        self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), "https://kallekalsong.github.io")
+
+    def test_log_reader_and_process_output_pump(self):
+        manager.pump("paper", FakeProcessOutput("one\\ntwo\\n"))
+        response = self.client.get("/api/logs", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("one", [x["text"] for x in response.json["logs"]["paper"]])
 
     def test_api_requires_token(self):
         self.assertEqual(self.client.get("/api/status").status_code, 401)
@@ -133,6 +168,52 @@ class ManagerApiTests(unittest.TestCase):
             response = self.client.post("/api/stop/paper", headers=self.headers)
         self.assertEqual(response.status_code, 409)
         self.assertIn("another console", response.json["error"])
+
+    def test_open_plugins_folder(self):
+        with patch.object(manager.os, "startfile", create=True) as startfile:
+            response = self.client.post("/api/open-plugins", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        startfile.assert_called_once_with(str(self.root / "plugins"))
+
+    def test_update_check_and_verified_download(self):
+        payload = b"fake exe payload"
+        digest = hashlib.sha256(payload).hexdigest()
+        release = {"tag_name": "v99.0.0", "html_url": "https://example.invalid/release",
+                   "assets": [{"name": "MinecraftServerManager.exe",
+                               "browser_download_url": "https://example.invalid/app.exe",
+                               "digest": "sha256:" + digest}]}
+        with patch("app.requests.get", return_value=FakeResponse(release)):
+            checked = self.client.get("/api/update", headers=self.headers)
+        self.assertEqual(checked.status_code, 200)
+        self.assertTrue(checked.json["update_available"])
+        with patch.object(manager, "BASE", self.root), patch("app.requests.get",
+             side_effect=[FakeResponse(release), FakeResponse(content=payload)]):
+            downloaded = self.client.post("/api/update/download", headers=self.headers)
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual((self.root / "MinecraftServerManager-update.exe").read_bytes(), payload)
+
+    def test_load_config_creates_defaults_and_strong_token(self):
+        config_path = self.root / "isolated-config.json"
+        with patch.object(manager, "CONFIG_FILE", config_path):
+            config = manager.load_config()
+        self.assertEqual(config["server_dir"], manager.DEFAULTS["server_dir"])
+        self.assertGreaterEqual(len(config["token"]), 32)
+        self.assertTrue(config_path.exists())
+
+    def test_port_detection_for_tcp_and_udp(self):
+        tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        tcp.bind(("127.0.0.1", 0))
+        tcp.listen(1)
+        tcp_port = tcp.getsockname()[1]
+        self.assertTrue(manager.port_open(tcp_port))
+        tcp.close()
+        self.assertFalse(manager.port_open(tcp_port))
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        udp.bind(("0.0.0.0", 0))
+        udp_port = udp.getsockname()[1]
+        self.assertTrue(manager.udp_port_in_use(udp_port))
+        udp.close()
+        self.assertFalse(manager.udp_port_in_use(udp_port))
 
     def test_unknown_service_is_rejected(self):
         response = self.client.post("/api/start/not-a-service", headers=self.headers)
