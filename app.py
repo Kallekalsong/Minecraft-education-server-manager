@@ -17,7 +17,7 @@ def load_config():
     CONFIG_FILE.write_text(json.dumps(c,indent=2),encoding="utf-8")
     return c
 cfg=load_config()
-app=Flask(__name__, static_folder=None)
+app=Flask(__name__, static_folder=None)\napp.config["MAX_CONTENT_LENGTH"]=100*1024*1024
 processes={"paper":None,"geyser":None}
 logs={"paper":[],"geyser":[]}
 lock=threading.RLock()
