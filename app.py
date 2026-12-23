@@ -140,6 +140,8 @@ def send_command(cmd):
     p.stdin.write(cmd+"\n");p.stdin.flush();return jsonify(ok=True,command=cmd)
 @app.post("/api/upload")
 def upload():
+    if alive("paper") or port_open(25565):
+        return jsonify(error="Stop Paper completely before uploading plugins. This avoids changing JAR files while the server is using them."),409
     f=request.files.get("file")
     if not f or not f.filename or not f.filename.lower().endswith(".jar"):return jsonify(error="Choose a .jar plugin file."),400
     if Path(f.filename).name!=f.filename:return jsonify(error="Invalid filename"),400
@@ -159,17 +161,21 @@ def open_plugins():
 def get_players():
     p=processes.get("paper")
     if not p or p.poll() is not None:return jsonify(error="Start Paper using this app before refreshing players."),409
-    p.stdin.write("list\n");p.stdin.flush()
-    time.sleep(0.7)
-    with lock: lines=[x["text"] for x in logs["paper"][-80:]]
-    found=None
-    for line in reversed(lines):
-        m=re.search("There are ([0-9]+) of a max of [0-9]+ players online:?(.*)",line,re.I)
-        if m:
-            names=[n.strip() for n in m.group(2).split(",") if n.strip()]
-            found={"count":int(m.group(1)),"players":names}
-            break
-    return jsonify(**(found or {"count":0,"players":[]}))
+    with lock: start_index=len(logs["paper"])
+    try:
+        p.stdin.write("list\n");p.stdin.flush()
+    except Exception as e:return jsonify(error=f"Could not query Paper: {e}"),409
+    deadline=time.monotonic()+3.0
+    pattern=re.compile(r"There are ([0-9]+) of a max of [0-9]+ players online:?(.*)",re.I)
+    while time.monotonic()<deadline:
+        with lock: lines=[x["text"] for x in logs["paper"][start_index:]]
+        for line in reversed(lines):
+            m=pattern.search(line)
+            if m:
+                names=[n.strip() for n in m.group(2).split(",") if n.strip()]
+                return jsonify(count=int(m.group(1)),players=names)
+        time.sleep(0.1)
+    return jsonify(error="Paper did not return a player list within 3 seconds. Try again."),504
 @app.get("/api/logs")
 def getlogs():
     with lock:return jsonify(logs=logs)
