@@ -42,6 +42,16 @@ def port_open(port):
     try:
         with socket.create_connection(("127.0.0.1",port),timeout=0.25): return True
     except OSError: return False
+def udp_port_in_use(port):
+    import socket
+    sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+    try:
+        sock.bind(("0.0.0.0",port))
+        return False
+    except OSError:
+        return True
+    finally:
+        sock.close()
 def auth():
     supplied=request.headers.get("X-Manager-Token") or request.args.get("token","")
     return secrets.compare_digest(str(supplied),str(cfg["token"]))
@@ -72,7 +82,7 @@ def session():
     return jsonify(token=cfg["token"])
 @app.get("/api/status")
 def status():
-    with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),paper_external=(not alive("paper") and port_open(25565)),geyser_external=(not alive("geyser") and port_open(19132)),paper_ready=port_open(25565),geyser_ready=port_open(19132),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
+    with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),paper_external=(not alive("paper") and port_open(25565)),geyser_external=(not alive("geyser") and udp_port_in_use(19132)),paper_ready=port_open(25565),geyser_ready=udp_port_in_use(19132),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
 def launch(which):
     if alive(which): return False,"Already running"
     if which=="paper":
@@ -83,10 +93,9 @@ def launch(which):
         cmd=[cfg["java"],"-jar",str(jar)]
     import socket
     port=25565 if which=="paper" else 19132
-    try:
-        with socket.create_connection(("127.0.0.1",port),timeout=0.35):
-            return False,f"Port {port} is already in use. Stop the server already running in another window before starting it here."
-    except OSError: pass
+    busy=port_open(port) if which=="paper" else udp_port_in_use(port)
+    if busy:
+        return False,f"Port {port} is already in use. Stop the server already running in another window before starting it here."
     if not Path(cmd[0]).exists(): return False,"Java executable not found. Set its path in config.json."
     if not jar.exists(): return False,f"JAR not found: {jar}"
     try:
