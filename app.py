@@ -42,7 +42,7 @@ def auth():
     return secrets.compare_digest(str(supplied),str(cfg["token"]))
 @app.before_request
 def guard():
-    if request.path.startswith("/api/") and request.path not in ("/api/health","/api/session"),:
+    if request.path.startswith("/api/") and request.path not in ("/api/health","/api/session"):
         if request.method=="OPTIONS": return ("",204)
         if not auth(): return jsonify(error="Unauthorized. Enter the local access key shown in the app console."),401
 @app.after_request
@@ -61,6 +61,10 @@ def home(): return send_from_directory(RESOURCE_DIR/"docs","index.html")
 def static_files(path): return send_from_directory(RESOURCE_DIR/"docs",path)
 @app.get("/api/health")
 def health(): return jsonify(ok=True,version=APP_VERSION)
+@app.get("/api/session")
+def session():
+    if request.host not in ("127.0.0.1:8765","localhost:8765"): return jsonify(error="Local session only"),403
+    return jsonify(token=cfg["token"])
 @app.get("/api/status")
 def status():
     with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
