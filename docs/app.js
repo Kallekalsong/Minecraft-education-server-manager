@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];let api=localStorage.bpApi||"http://127.0.0.1:8765",token=localStorage.bpToken||"",state={};
 $("#apiBase").value=api;$("#token").value=token;
-if(["127.0.0.1","localhost"].includes(location.hostname)){fetch("/api/session").then(r=>r.json()).then(d=>{if(d.token){token=d.token;$("#token").value=token;localStorage.bpToken=token}}).catch(()=>{})}
+async function autoConnect(){try{const u=new URL(api);if(!["127.0.0.1","localhost"].includes(u.hostname))return;const r=await fetch(u.origin+"/api/session");if(!r.ok)return;const d=await r.json();if(d.token){token=d.token;$("#token").value=token;localStorage.bpToken=token}}catch(e){}}autoConnect();
 function toast(t){let x=$("#toast");x.textContent=t;x.classList.add("show");setTimeout(()=>x.classList.remove("show"),2800)}
 async function call(path,opts={}){let res=await fetch(api+path,{...opts,headers:{...(opts.headers||{}),"X-Manager-Token":token,...(opts.body instanceof FormData?{}:{"Content-Type":"application/json"})}});let d=await res.json().catch(()=>({error:"Invalid response"}));if(!res.ok)throw Error(d.error||d.message||res.statusText);return d}
 function post(path,data={}){return call(path,{method:"POST",body:JSON.stringify(data)})}
