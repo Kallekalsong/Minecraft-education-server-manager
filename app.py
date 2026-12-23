@@ -167,7 +167,15 @@ def update_download():
     if not asset:return jsonify(error="No EXE release asset found yet."),404
     data=requests.get(asset["browser_download_url"],timeout=60);data.raise_for_status()
     digest=asset.get("digest","")
-    if digest.startswith("sha256:") and hashlib.sha256(data.content).hexdigest()!=digest.split(":",1)[1]:return jsonify(error="SHA-256 verification failed. Download rejected."),400
+    expected=digest.split(":",1)[1].lower() if digest.startswith("sha256:") else ""
+    if not expected:
+        checksum_asset=next((a for a in d.json().get("assets",[]) if a["name"].lower()=="minecraftservermanager.exe.sha256"),None)
+        if checksum_asset:
+            checksum=requests.get(checksum_asset["browser_download_url"],timeout=20);checksum.raise_for_status()
+            match=re.search(r"([0-9a-fA-F]{64})",checksum.text)
+            expected=match.group(1).lower() if match else ""
+    if not expected:return jsonify(error="Release has no usable SHA-256 checksum. Update not installed."),400
+    if hashlib.sha256(data.content).hexdigest()!=expected:return jsonify(error="SHA-256 verification failed. Download rejected."),400
     out=BASE/"MinecraftServerManager-update.exe";out.write_bytes(data.content)
     return jsonify(ok=True,path=str(out),message="Verified update downloaded. Close this app and replace the old EXE with MinecraftServerManager-update.exe.")
 if __name__=="__main__":
