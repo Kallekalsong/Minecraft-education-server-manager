@@ -121,6 +121,21 @@ def upload():
     target=dest/f.filename
     if target.exists():return jsonify(error="A plugin with that filename already exists. Rename/remove it first."),409
     f.save(target);return jsonify(ok=True,message=f"Uploaded {f.filename} to plugins. Restart Paper to load it.")
+@app.get("/api/players")
+def get_players():
+    p=processes.get("paper")
+    if not p or p.poll() is not None:return jsonify(error="Start Paper using this app before refreshing players."),409
+    p.stdin.write("list\\n");p.stdin.flush()
+    time.sleep(0.7)
+    with lock: lines=[x["text"] for x in logs["paper"][-80:]]
+    found=None
+    for line in reversed(lines):
+        m=re.search("There are ([0-9]+) of a max of [0-9]+ players online:?(.*)",line,re.I)
+        if m:
+            names=[n.strip() for n in m.group(2).split(",") if n.strip()]
+            found={"count":int(m.group(1)),"players":names}
+            break
+    return jsonify(**(found or {"count":0,"players":[]}))
 @app.get("/api/logs")
 def getlogs():
     with lock:return jsonify(logs=logs)
