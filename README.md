@@ -33,7 +33,7 @@ python app.py
 ```
 
 ## GitHub Pages
-Enable Pages in repository Settings → Pages → Deploy from branch → `main` → `/docs`.
+In repository Settings → Pages, set the source to **GitHub Actions**. The Pages workflow publishes the dashboard from `docs/`.
 
 ## Releases
-Pushing a tag like `v1.0.0` triggers the Windows PyInstaller workflow and publishes the executable as a GitHub Release asset.
+Every push to `main` runs the Windows PyInstaller build and publishes a versioned GitHub Release with the EXE and SHA-256 checksum. The app checks the latest release and verifies the checksum before saving an update.
