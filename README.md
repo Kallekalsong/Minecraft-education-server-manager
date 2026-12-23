@@ -18,7 +18,7 @@ The companion API binds to `127.0.0.1` only and requires a locally generated acc
 ## Quick start
 1. Download `MinecraftServerManager.exe` from the latest GitHub Release.
 2. Run it on the Windows PC that hosts the server.
-3. Set the server folder (default `C:\\EduMinecraft`) and Java executable in Settings.
+3. The defaults target `C:\\EduMinecraft` and your Temurin JDK 25 install. If your paths differ, edit `config.json` beside the EXE.
 4. Open the dashboard shown by the app.
 5. Use Start to launch Paper, then EduGeyser.
 
