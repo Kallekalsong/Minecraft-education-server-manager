@@ -42,7 +42,7 @@ def auth():
     return secrets.compare_digest(str(supplied),str(cfg["token"]))
 @app.before_request
 def guard():
-    if request.path.startswith("/api/") and request.path not in ("/api/health",):
+    if request.path.startswith("/api/") and request.path not in ("/api/health","/api/session"),:
         if request.method=="OPTIONS": return ("",204)
         if not auth(): return jsonify(error="Unauthorized. Enter the local access key shown in the app console."),401
 @app.after_request
