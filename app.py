@@ -22,11 +22,13 @@ app=Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"]=100*1024*1024
 processes={"paper":None,"geyser":None}
 logs={"paper":[],"geyser":[]}
+log_sequence={"paper":0,"geyser":0}
 lock=threading.RLock()
 MAX_LOG=500
 def addlog(which,line):
     with lock:
-        logs[which].append({"time":time.strftime("%H:%M:%S"),"text":line.rstrip()})
+        log_sequence[which]+=1
+        logs[which].append({"seq":log_sequence[which],"time":time.strftime("%H:%M:%S"),"text":line.rstrip()})
         del logs[which][:-MAX_LOG]
 def pump(which,p):
     try:
@@ -169,14 +171,14 @@ def open_plugins():
 def get_players():
     p=processes.get("paper")
     if not p or p.poll() is not None:return jsonify(error="Start Paper using this app before refreshing players."),409
-    with lock: start_index=len(logs["paper"])
+    with lock: start_seq=log_sequence["paper"]
     try:
         p.stdin.write("list\n");p.stdin.flush()
     except Exception as e:return jsonify(error=f"Could not query Paper: {e}"),409
     deadline=time.monotonic()+3.0
     pattern=re.compile(r"There are ([0-9]+) of a max of [0-9]+ players online:?(.*)",re.I)
     while time.monotonic()<deadline:
-        with lock: lines=[x["text"] for x in logs["paper"][start_index:]]
+        with lock: lines=[x["text"] for x in logs["paper"] if x["seq"]>start_seq]
         for line in reversed(lines):
             m=pattern.search(line)
             if m:
