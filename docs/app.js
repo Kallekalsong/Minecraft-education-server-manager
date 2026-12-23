@@ -1,4 +1,4 @@
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];let api=localStorage.bpApi||"http://127.0.0.1:8765",token=localStorage.bpToken||"",state={};
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];let api=(localStorage.bpApi||"http://127.0.0.1:8765").replace(/\/+$/,""),token=localStorage.bpToken||"",state={};
 $("#apiBase").value=api;$("#token").value=token;
 async function autoConnect(){try{const u=new URL(api);if(!["127.0.0.1","localhost"].includes(u.hostname))return;const r=await fetch(u.origin+"/api/session");if(!r.ok)return;const d=await r.json();if(d.token){token=d.token;$("#token").value=token;localStorage.bpToken=token}}catch(e){}}autoConnect();
 function toast(t){let x=$("#toast");x.textContent=t;x.classList.add("show");setTimeout(()=>x.classList.remove("show"),2800)}
@@ -22,6 +22,6 @@ $$("[data-prank]").forEach(b=>b.onclick=()=>{let p=pranks[b.dataset.prank];sendT
 $("#sendCustom").onclick=()=>{let t=$("#customTitle").value.trim(),s=$("#customSub").value.trim();if(!t)return toast("Enter a title.");sendTitle(t,s).catch(e=>toast(e.message))};
 $("#sendCommand").onclick=async()=>{let c=$("#command").value.trim();if(!c)return;try{await post("/api/command",{service:"paper",command:c});$("#command").value="";toast("Command sent")}catch(e){toast(e.message)}};
 $("#command").onkeydown=e=>{if(e.key==="Enter")$("#sendCommand").click()};$("#clearLogs").onclick=()=>post("/api/logs/clear").then(()=>{$("#logs").textContent="";toast("Console view cleared")}).catch(e=>toast(e.message));$("#logService").onchange=refresh;
-$("#saveSettings").onclick=()=>{api=$("#apiBase").value.trim().replace(/\/$/,"");token=$("#token").value.trim();localStorage.bpApi=api;localStorage.bpToken=token;$("#settingsStatus").textContent="Saved in this browser.";refresh()};
+$("#saveSettings").onclick=async()=>{api=$("#apiBase").value.trim().replace(/\/+$/,"");token=$("#token").value.trim();await autoConnect();$("#token").value=token;localStorage.bpApi=api;localStorage.bpToken=token;$("#settingsStatus").textContent="Saved in this browser.";refresh()};
 $("#updateBtn").onclick=async()=>{try{let r=await call("/api/update");if(!r.latest)return toast("No release published yet.");if(!r.update_available)return toast("You're already on the latest version.");if(!confirm("Version "+r.latest+" is available. Download and verify the EXE now?"))return;let d=await post("/api/update/download");toast(d.message)}catch(e){toast(e.message)}};
 refresh();players();setInterval(refresh,3500);setInterval(players,10000);
