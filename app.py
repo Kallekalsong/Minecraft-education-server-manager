@@ -37,6 +37,11 @@ def pump(which,p):
 def alive(which):
     p=processes.get(which)
     return bool(p and p.poll() is None)
+def port_open(port):
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1",port),timeout=0.25): return True
+    except OSError: return False
 def auth():
     supplied=request.headers.get("X-Manager-Token") or request.args.get("token","")
     return secrets.compare_digest(str(supplied),str(cfg["token"]))
