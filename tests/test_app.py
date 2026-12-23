@@ -105,6 +105,27 @@ class ManagerApiTests(unittest.TestCase):
         self.assertEqual(manager.logs["paper"], [])
         self.assertEqual(manager.logs["geyser"], [])
 
+    def test_start_launches_paper_once_and_blocks_duplicate(self):
+        java = self.root / "java.exe"
+        jar = self.root / "paper.jar"
+        java.touch()
+        jar.touch()
+        manager.cfg["java"] = str(java)
+        manager.cfg["paper_jar"] = jar.name
+        fake = FakeProcess()
+        with patch.object(manager, "port_open", return_value=False), patch.object(manager.subprocess, "Popen", return_value=fake) as spawn:
+            first = self.client.post("/api/start/paper", headers=self.headers)
+            second = self.client.post("/api/start/paper", headers=self.headers)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 409)
+        self.assertEqual(spawn.call_count, 1)
+
+    def test_stop_refuses_to_claim_external_server_was_stopped(self):
+        with patch.object(manager, "port_open", return_value=True):
+            response = self.client.post("/api/stop/paper", headers=self.headers)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("another console", response.json["error"])
+
     def test_unknown_service_is_rejected(self):
         response = self.client.post("/api/start/not-a-service", headers=self.headers)
         self.assertEqual(response.status_code, 404)
