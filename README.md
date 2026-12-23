@@ -1,0 +1,39 @@
+# Minecraft Education Server Manager
+
+A Windows companion app and web dashboard for managing your Paper + EduGeyser server.
+
+## Features
+- Start and gracefully stop Paper and EduGeyser.
+- Live process status and console output.
+- Player list refresh via the Paper `list` command.
+- Whitelist, unwhitelist, ban, pardon, op and deop actions.
+- Upload `.jar` plugins directly into the server `plugins` folder.
+- One-click title/actionbar prank presets.
+- Check GitHub Releases for newer app versions and download verified release assets.
+- GitHub Pages dashboard and Windows `.exe` build via GitHub Actions.
+
+## Safety
+The companion API binds to `127.0.0.1` only and requires a locally generated access token. It is not a public remote server-control API. Keep the token private. Only upload plugins from sources you trust. Stop Paper before replacing plugin jars.
+
+## Quick start
+1. Download `MinecraftServerManager.exe` from the latest GitHub Release.
+2. Run it on the Windows PC that hosts the server.
+3. Set the server folder (default `C:\\EduMinecraft`) and Java executable in Settings.
+4. Open the dashboard shown by the app.
+5. Use Start to launch Paper, then EduGeyser.
+
+The app manages processes it starts itself. If Paper or EduGeyser is already running in a separate console, stop that instance normally first; the app cannot safely take ownership of an unrelated process.
+
+## Build locally
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python app.py
+```
+
+## GitHub Pages
+Enable Pages in repository Settings → Pages → Deploy from branch → `main` → `/docs`.
+
+## Releases
+Pushing a tag like `v1.0.0` triggers the Windows PyInstaller workflow and publishes the executable as a GitHub Release asset.
