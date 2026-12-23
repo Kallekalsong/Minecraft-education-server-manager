@@ -1,0 +1,152 @@
+import os, sys, json, secrets, threading, subprocess, time, re, hashlib, webbrowser
+from pathlib import Path
+from queue import Queue, Empty
+from flask import Flask, request, jsonify, send_from_directory
+import requests
+
+APP_VERSION = "1.0.0"
+REPO = "Kallekalsong/Minecraft-education-server-manager"
+BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+CONFIG_FILE = BASE / "config.json"
+DEFAULTS = {"server_dir": r"C:\\EduMinecraft", "java": r"C:\\Program Files\\Eclipse Adoptium\\jdk-25.0.5.10002-hotspot\\bin\\java.exe", "paper_jar": "paper-26.3-277.jar", "geyser_dir": r"C:\\EduMinecraft\\EduGeyser", "geyser_jar": "EduGeyser-Standalone.jar"}
+def load_config():
+    try: c=json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+    except Exception: c={}
+    for k,v in DEFAULTS.items(): c.setdefault(k,v)
+    c.setdefault("token", secrets.token_urlsafe(32))
+    CONFIG_FILE.write_text(json.dumps(c,indent=2),encoding="utf-8")
+    return c
+cfg=load_config()
+app=Flask(__name__, static_folder=None)
+processes={"paper":None,"geyser":None}
+logs={"paper":[],"geyser":[]}
+lock=threading.RLock()
+MAX_LOG=500
+def addlog(which,line):
+    with lock:
+        logs[which].append({"time":time.strftime("%H:%M:%S"),"text":line.rstrip()})
+        del logs[which][:-MAX_LOG]
+def pump(which,p):
+    try:
+        for line in iter(p.stdout.readline,""):
+            addlog(which,line)
+    finally:
+        addlog(which,"Process exited.")
+def alive(which):
+    p=processes.get(which)
+    return bool(p and p.poll() is None)
+def auth():
+    supplied=request.headers.get("X-Manager-Token") or request.args.get("token","")
+    return secrets.compare_digest(str(supplied),str(cfg["token"]))
+@app.before_request
+def guard():
+    if request.path.startswith("/api/") and request.path not in ("/api/health",):
+        if request.method=="OPTIONS": return ("",204)
+        if not auth(): return jsonify(error="Unauthorized. Enter the local access key shown in the app console."),401
+@app.after_request
+def cors(resp):
+    origin=request.headers.get("Origin","")
+    allowed=("http://127.0.0.1:8765","http://localhost:8765","https://kallekalsong.github.io")
+    if origin in allowed:
+        resp.headers["Access-Control-Allow-Origin"]=origin
+        resp.headers["Vary"]="Origin"
+        resp.headers["Access-Control-Allow-Headers"]="Content-Type, X-Manager-Token"
+        resp.headers["Access-Control-Allow-Methods"]="GET, POST, OPTIONS"
+    return resp
+@app.get("/")
+def home(): return send_from_directory(BASE/"docs","index.html")
+@app.get("/<path:path>")
+def static_files(path): return send_from_directory(BASE/"docs",path)
+@app.get("/api/health")
+def health(): return jsonify(ok=True,version=APP_VERSION)
+@app.get("/api/status")
+def status():
+    with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
+def launch(which):
+    if alive(which): return False,"Already running"
+    if which=="paper":
+        folder=Path(cfg["server_dir"]); jar=folder/cfg["paper_jar"]
+        cmd=[cfg["java"],"-Xms1G","-Xmx2G","-jar",str(jar),"--nogui"]
+    else:
+        folder=Path(cfg["geyser_dir"]); jar=folder/cfg["geyser_jar"]
+        cmd=[cfg["java"],"-jar",str(jar)]
+    if not Path(cmd[0]).exists(): return False,"Java executable not found. Set its path in config.json."
+    if not jar.exists(): return False,f"JAR not found: {jar}"
+    try:
+        p=subprocess.Popen(cmd,cwd=str(folder),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,creationflags=getattr(subprocess,"CREATE_NEW_PROCESS_GROUP",0))
+        processes[which]=p
+        threading.Thread(target=pump,args=(which,p),daemon=True).start()
+        addlog(which,"Started by Minecraft Server Manager.")
+        return True,"Started"
+    except Exception as e: return False,str(e)
+@app.post("/api/start/<which>")
+def start(which):
+    if which not in processes:return jsonify(error="Unknown service"),404
+    ok,msg=launch(which); return (jsonify(ok=ok,message=msg),200 if ok else 409)
+@app.post("/api/stop/<which>")
+def stop(which):
+    if which not in processes:return jsonify(error="Unknown service"),404
+    p=processes.get(which)
+    if not p or p.poll() is not None:return jsonify(ok=True,message="Not running")
+    try:
+        p.stdin.write("stop\n" if which=="paper" else "stop\n"); p.stdin.flush()
+        return jsonify(ok=True,message="Stop command sent; waiting for graceful shutdown.")
+    except Exception as e:return jsonify(error=str(e)),500
+@app.post("/api/command")
+def command():
+    data=request.get_json(force=True); which=data.get("service","paper"); cmd=str(data.get("command","")).strip()
+    if which not in processes or not cmd or len(cmd)>300:return jsonify(error="Invalid command"),400
+    p=processes.get(which)
+    if not p or p.poll() is not None:return jsonify(error="Service is not running under this app."),409
+    if any(x in cmd for x in ("\n","\r","\0")):return jsonify(error="One command at a time."),400
+    p.stdin.write(cmd+"\n");p.stdin.flush()
+    return jsonify(ok=True)
+@app.post("/api/player")
+def player():
+    d=request.get_json(force=True); action=d.get("action"); name=str(d.get("name","")).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_+.-]{1,40}",name):return jsonify(error="Invalid player name"),400
+    commands={"whitelist":f"whitelist add {name}","unwhitelist":f"whitelist remove {name}","ban":f"ban {name}","pardon":f"pardon {name}","op":f"op {name}","deop":f"deop {name}"}
+    if action not in commands:return jsonify(error="Unknown action"),400
+    return send_command(commands[action])
+def send_command(cmd):
+    p=processes.get("paper")
+    if not p or p.poll() is not None:return jsonify(error="Paper must be started by this app to send commands. Stop any separately launched Paper instance, then start it here."),409
+    p.stdin.write(cmd+"\n");p.stdin.flush();return jsonify(ok=True,command=cmd)
+@app.post("/api/upload")
+def upload():
+    f=request.files.get("file")
+    if not f or not f.filename or not f.filename.lower().endswith(".jar"):return jsonify(error="Choose a .jar plugin file."),400
+    if Path(f.filename).name!=f.filename:return jsonify(error="Invalid filename"),400
+    dest=Path(cfg["server_dir"])/"plugins";dest.mkdir(parents=True,exist_ok=True)
+    target=dest/f.filename
+    if target.exists():return jsonify(error="A plugin with that filename already exists. Rename/remove it first."),409
+    f.save(target);return jsonify(ok=True,message=f"Uploaded {f.filename} to plugins. Restart Paper to load it.")
+@app.get("/api/logs")
+def getlogs():
+    with lock:return jsonify(logs=logs)
+@app.get("/api/update")
+def update_check():
+    try:
+        r=requests.get(f"https://api.github.com/repos/{REPO}/releases/latest",timeout=12); 
+        if r.status_code==404:return jsonify(current=APP_VERSION,latest=None,message="No published release yet.")
+        r.raise_for_status(); d=r.json(); tag=d.get("tag_name","").lstrip("v")
+        assets=[{"name":a["name"],"url":a["browser_download_url"],"digest":a.get("digest")} for a in d.get("assets",[])]
+        return jsonify(current=APP_VERSION,latest=tag,html_url=d.get("html_url"),assets=assets,update_available=bool(tag and tag!=APP_VERSION))
+    except Exception as e:return jsonify(error=str(e)),502
+@app.post("/api/update/download")
+def update_download():
+    d=requests.get(f"https://api.github.com/repos/{REPO}/releases/latest",timeout=15);d.raise_for_status()
+    asset=next((a for a in d.json().get("assets",[]) if a["name"].lower()=="minecraftservermanager.exe"),None)
+    if not asset:return jsonify(error="No EXE release asset found yet."),404
+    data=requests.get(asset["browser_download_url"],timeout=60);data.raise_for_status()
+    digest=asset.get("digest","")
+    if digest.startswith("sha256:") and hashlib.sha256(data.content).hexdigest()!=digest.split(":",1)[1]:return jsonify(error="SHA-256 verification failed. Download rejected."),400
+    out=BASE/"MinecraftServerManager-update.exe";out.write_bytes(data.content)
+    return jsonify(ok=True,path=str(out),message="Verified update downloaded. Close this app and replace the old EXE with MinecraftServerManager-update.exe.")
+if __name__=="__main__":
+    print("\nMinecraft Server Manager",APP_VERSION)
+    print("Local dashboard: http://127.0.0.1:8765")
+    print("Access key (keep private):",cfg["token"])
+    print("Server folder:",cfg["server_dir"])
+    threading.Timer(1.2,lambda:webbrowser.open("http://127.0.0.1:8765")).start()
+    app.run(host="127.0.0.1",port=8765,threaded=True)
