@@ -72,7 +72,7 @@ def session():
     return jsonify(token=cfg["token"])
 @app.get("/api/status")
 def status():
-    with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),paper_external=(not alive("paper") and port_open(25565)),geyser_external=(not alive("geyser") and port_open(19132)),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
+    with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),paper_external=(not alive("paper") and port_open(25565)),geyser_external=(not alive("geyser") and port_open(19132)),paper_ready=port_open(25565),geyser_ready=port_open(19132),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
 def launch(which):
     if alive(which): return False,"Already running"
     if which=="paper":
