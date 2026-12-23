@@ -192,9 +192,11 @@ def update_download():
     out=BASE/"MinecraftServerManager-update.exe";out.write_bytes(data.content)
     return jsonify(ok=True,path=str(out),message="Verified update downloaded. Close this app and replace the old EXE with MinecraftServerManager-update.exe.")
 if __name__=="__main__":
-    print("\nMinecraft Server Manager",APP_VERSION)
+    manager_log=(BASE/"manager.log").open("a",encoding="utf-8")
+    sys.stdout=manager_log
+    sys.stderr=manager_log
+    print("\\nMinecraft Server Manager",APP_VERSION)
     print("Local dashboard: http://127.0.0.1:8765")
-    print("Access key (keep private):",cfg["token"])
     print("Server folder:",cfg["server_dir"])
     threading.Timer(1.2,lambda:webbrowser.open("http://127.0.0.1:8765")).start()
     app.run(host="127.0.0.1",port=8765,threaded=True)
