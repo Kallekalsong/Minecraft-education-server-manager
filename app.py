@@ -82,7 +82,7 @@ def session():
     return jsonify(token=cfg["token"])
 @app.get("/api/status")
 def status():
-    with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),paper_external=(not alive("paper") and port_open(25565)),geyser_external=(not alive("geyser") and udp_port_in_use(19132)),paper_ready=port_open(25565),geyser_ready=udp_port_in_use(19132),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
+    with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),paper_external=(not alive("paper") and port_open(25565)),geyser_external=(not alive("geyser") and (port_open(19132) or udp_port_in_use(19132))),paper_ready=port_open(25565),geyser_ready=(port_open(19132) and udp_port_in_use(19132)),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
 def launch(which):
     if alive(which): return False,"Already running"
     if which=="paper":
@@ -93,7 +93,7 @@ def launch(which):
         cmd=[cfg["java"],"-jar",str(jar)]
     import socket
     port=25565 if which=="paper" else 19132
-    busy=port_open(port) if which=="paper" else udp_port_in_use(port)
+    busy=port_open(port) if which=="paper" else (port_open(port) or udp_port_in_use(port))
     if busy:
         return False,f"Port {port} is already in use. Stop the server already running in another window before starting it here."
     if not Path(cmd[0]).exists(): return False,"Java executable not found. Set its path in config.json."
@@ -115,7 +115,7 @@ def stop(which):
     p=processes.get(which)
     if not p or p.poll() is not None:return jsonify(ok=True,message="Not running")
     try:
-        p.stdin.write("stop\n" if which=="paper" else "stop\n"); p.stdin.flush()
+        p.stdin.write("stop\n" if which=="paper" else "geyser shutdown\n"); p.stdin.flush()
         return jsonify(ok=True,message="Stop command sent; waiting for graceful shutdown.")
     except Exception as e:return jsonify(error=str(e)),500
 @app.post("/api/command")
