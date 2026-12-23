@@ -138,6 +138,14 @@ def upload():
     target=dest/f.filename
     if target.exists():return jsonify(error="A plugin with that filename already exists. Rename/remove it first."),409
     f.save(target);return jsonify(ok=True,message=f"Uploaded {f.filename} to plugins. Restart Paper to load it.")
+@app.post("/api/open-plugins")
+def open_plugins():
+    folder=Path(cfg["server_dir"])/"plugins"
+    folder.mkdir(parents=True,exist_ok=True)
+    try:
+        os.startfile(str(folder))
+        return jsonify(ok=True,message="Opened the plugins folder.")
+    except Exception as e:return jsonify(error=str(e)),500
 @app.get("/api/players")
 def get_players():
     p=processes.get("paper")
