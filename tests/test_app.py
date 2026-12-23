@@ -80,11 +80,13 @@ class ManagerApiTests(unittest.TestCase):
         script = self.client.get("/app.js")
         self.assertEqual(page.status_code, 200)
         self.assertEqual(script.status_code, 200)
+        page.close()
+        script.close()
         response = self.client.get("/api/health", headers={"Origin": "https://kallekalsong.github.io"})
         self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), "https://kallekalsong.github.io")
 
     def test_log_reader_and_process_output_pump(self):
-        manager.pump("paper", FakeProcessOutput("one\\ntwo\\n"))
+        manager.pump("paper", FakeProcessOutput("one\ntwo\n"))
         response = self.client.get("/api/logs", headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertIn("one", [x["text"] for x in response.json["logs"]["paper"]])
