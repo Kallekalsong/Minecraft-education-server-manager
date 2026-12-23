@@ -29,7 +29,8 @@ jobs:
         shell: pwsh
         run: |
           $hash = (Get-FileHash dist/MinecraftServerManager.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  MinecraftServerManager.exe" | Set-Content dist/MinecraftServerManager.exe.sha256\n      - name: Publish versioned release
+          "$hash  MinecraftServerManager.exe" | Set-Content dist/MinecraftServerManager.exe.sha256
+      - name: Publish versioned release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
