@@ -15,7 +15,8 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - name: Validate Python syntax
-        run: python -m compileall -q app.py\n      - name: Set build version
+        run: python -m compileall -q app.py
+      - name: Set build version
         shell: pwsh
         run: |
           $version = "1.0.${{ github.run_number }}"
