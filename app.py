@@ -61,7 +61,7 @@ def auth():
 def guard():
     if request.path.startswith("/api/") and request.path not in ("/api/health","/api/session"):
         if request.method=="OPTIONS": return ("",204)
-        if not auth(): return jsonify(error="Unauthorized. Enter the local access key shown in the app console."),401
+        if not auth(): return jsonify(error="Unauthorized. Reconnect from the server PC or enter the access key from config.json."),401
 @app.after_request
 def cors(resp):
     origin=request.headers.get("Origin","")
