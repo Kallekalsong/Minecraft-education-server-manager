@@ -23,6 +23,16 @@ class Tests(unittest.TestCase):
   w=self.create("Eula Test",25674).json["world"]
   self.assertEqual(self.client.post(f"/api/worlds/{w['id']}/eula",headers=self.h,json={"accepted":False}).status_code,400)
   self.assertEqual(self.client.post(f"/api/worlds/{w['id']}/eula",headers=self.h,json={"accepted":True}).status_code,200)
+ def test_java_bedrock_port_collision(self):
+  self.assertEqual(self.create("Port Pair",25680).status_code,201)
+  r=self.client.post("/api/worlds",headers=self.h,json={"name":"Cross Collision","port":19141,"bedrock_port":20000})
+  self.assertEqual(r.status_code,409)
+ def test_same_java_and_bedrock_port_rejected(self):
+  r=self.client.post("/api/worlds",headers=self.h,json={"name":"Same Port","port":25681,"bedrock_port":25681})
+  self.assertEqual(r.status_code,400)
+ def test_bridge_route_returns_not_found_instead_of_server_error(self):
+  r=self.client.post("/api/worlds/no-such-world/bridge/start",headers=self.h)
+  self.assertEqual(r.status_code,404)
  def test_delete_confirmation(self):
   w=self.create("Delete Test",25675).json["world"]
   self.assertEqual(self.client.delete(f"/api/worlds/{w['id']}",headers=self.h,json={"confirm":"bad"}).status_code,400)
