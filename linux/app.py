@@ -146,7 +146,7 @@ def stop(slug):
     try: g.terminate()
     except Exception: pass
   p=PAPER.get(slug)
-  if not p or p.poll() is not None: return jsonify(error="Paper is not running under BlockPilot."),409
+  if not p or p.poll() is not None: return jsonify(ok=True,message="EduGeyser stopped; Paper was already stopped.")
   try: p.stdin.write("stop\n"); p.stdin.flush()
   except Exception as e: return jsonify(error=str(e)),500
  return jsonify(ok=True,message="EduGeyser stopped; Paper graceful save/stop sent.")
