@@ -116,7 +116,7 @@ class Tests(unittest.TestCase):
   (world/"plugins"/"floodgate-test.jar").write_bytes(b"plugin")
   (self.app.JARS/"EduGeyser-Standalone.jar").write_bytes(b"jar")
   (self.app.JARS/"key.pem").write_bytes(b"key")
-  (self.app.JARS/"edugeyser-config.yml").write_text("java:\\n  address: 127.0.0.1\\n  port: 25565\\nbedrock:\\n  address: 0.0.0.0\\n  port: 19132\\n")
+  (self.app.JARS/"edugeyser-config.yml").write_text("java:\n  address: 127.0.0.1\n  port: 25565\nbedrock:\n  address: 0.0.0.0\n  port: 19132\n")
   class FakeProc:
    def __init__(self):
     self.stdin=io.StringIO(); self.stdout=io.StringIO(); self.signals=[]
@@ -143,7 +143,7 @@ class Tests(unittest.TestCase):
     r=self.client.post(f"/api/worlds/{w['id']}/stop",headers=self.h)
     self.assertEqual(r.status_code,200,r.json)
     self.assertTrue(bridge.signals)
-    self.assertIn("stop\\n",paper.stdin.getvalue())
+    self.assertIn("stop\n",paper.stdin.getvalue())
   finally:
    self.app.PAPER.pop(w["id"],None); self.app.BRIDGE.pop(w["id"],None)
    for filename in ("EduGeyser-Standalone.jar","key.pem","edugeyser-config.yml"):
