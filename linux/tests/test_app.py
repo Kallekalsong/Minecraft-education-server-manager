@@ -59,6 +59,44 @@ class Tests(unittest.TestCase):
   self.assertEqual(r.status_code,400)
   r=self.client.post("/api/assets/config",headers=self.h,data={"file":(io.BytesIO(b"java: []\\nbedrock: {}\\n"),"config.yml")},content_type="multipart/form-data")
   self.assertEqual(r.status_code,400)
+ def test_valid_shared_asset_uploads(self):
+  r=self.client.post("/api/assets/paper",headers=self.h,data={"file":(io.BytesIO(b"x"*1000001),"paper.jar")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,200,r.json)
+  r=self.client.post("/api/assets/edugeyser",headers=self.h,data={"file":(io.BytesIO(b"x"*1000001),"EduGeyser-Standalone.jar")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,200,r.json)
+  r=self.client.post("/api/assets/key",headers=self.h,data={"file":(io.BytesIO(b"k"*128),"key.pem")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,200,r.json)
+  config=b"java:\\n  address: 127.0.0.1\\n  port: 25565\\nbedrock:\\n  address: 0.0.0.0\\n  port: 19132\\n"
+  r=self.client.post("/api/assets/config",headers=self.h,data={"file":(io.BytesIO(config),"config.yml")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,200,r.json)
+  self.assertTrue(all(self.app.assets_state().values()))
+  for filename in ("paper.jar","EduGeyser-Standalone.jar","key.pem","edugeyser-config.yml"):
+   (self.app.JARS/filename).unlink(missing_ok=True)
+ def test_paper_start_command_and_graceful_stop(self):
+  w=self.create("Lifecycle Test",25689).json["world"]
+  self.client.post(f"/api/worlds/{w['id']}/eula",headers=self.h,json={"accepted":True})
+  (self.app.JARS/"paper.jar").write_bytes(b"x"*1000001)
+  class FakeProc:
+   def __init__(self):
+    self.stdin=io.StringIO(); self.stdout=io.StringIO()
+   def poll(self): return None
+   def send_signal(self,sig): pass
+   def wait(self,timeout=None): return 0
+   def terminate(self): pass
+  fake=FakeProc()
+  from unittest.mock import patch
+  try:
+   with patch.object(self.app,"port_free",return_value=True), patch.object(self.app.subprocess,"Popen",return_value=fake), patch.object(self.app,"wait_then_bridge",lambda *args:None):
+    r=self.client.post(f"/api/worlds/{w['id']}/start",headers=self.h)
+    self.assertEqual(r.status_code,200,r.json)
+    r=self.client.post(f"/api/worlds/{w['id']}/command",headers=self.h,json={"command":"list"})
+    self.assertEqual(r.status_code,200,r.json)
+    r=self.client.post(f"/api/worlds/{w['id']}/stop",headers=self.h)
+    self.assertEqual(r.status_code,200,r.json)
+    self.assertIn("list\\nstop\\n",fake.stdin.getvalue())
+  finally:
+   self.app.PAPER.pop(w["id"],None)
+   (self.app.JARS/"paper.jar").unlink(missing_ok=True)
  def test_start_requires_paper(self):
   w=self.create("No Paper",25686).json["world"]
   (self.app.JARS/"paper.jar").unlink(missing_ok=True)
