@@ -211,3 +211,14 @@ Never attach your access token, passwords, private keys, or an unredacted config
   <strong>BLOCKPILOT</strong><br>
   Your world. Your rules. One control center.
 </p>
+
+
+## 🐧 BlockPilot Linux — Ubuntu Minecraft Education hosting
+
+The `linux/` directory contains the new self-hosted Ubuntu edition. It provides a hosted local website for creating multiple worlds, starting/stopping Paper, viewing each server console, uploading plugins, downloading world folders, and configuring EduGeyser Standalone + Floodgate assets.
+
+- [Linux edition setup and limitations](linux/README.md)
+- Install on Ubuntu: `cd linux && sudo bash install.sh`
+- Dashboard: `http://UBUNTU-IP:8765` (use the secret token printed by the installer)
+
+**Status:** early preview. The Linux app can generate per-world EduGeyser configuration from an uploaded working config and launch the bridge after Paper becomes ready. It still needs runtime testing against the exact EduGeyser/Floodgate JARs and a real Minecraft Education client before it should be considered production-ready. Keep it on a trusted LAN/Tailscale network; never expose its management port publicly.
