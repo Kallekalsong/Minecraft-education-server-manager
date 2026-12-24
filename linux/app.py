@@ -189,4 +189,16 @@ def download(slug):
   for f in p.rglob("*"):
    if f.is_file(): z.write(f,f.relative_to(p.parent))
  b.seek(0); return send_file(b,mimetype="application/zip",as_attachment=True,download_name=slug+".zip")
+@app.post("/api/worlds/<slug>/bridge/start")
+def bridge_start():
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ if not alive(PAPER,slug): return jsonify(error="Start Paper first."),409
+ try:
+  with socket.create_connection(("127.0.0.1",m["port"]),timeout=1): pass
+ except OSError: return jsonify(error="Paper is not accepting local connections yet."),409
+ if alive(BRIDGE,slug): return jsonify(error="EduGeyser is already running."),409
+ launch_bridge(slug)
+ if not alive(BRIDGE,slug): return jsonify(error="EduGeyser could not start. Check the bridge console logs and uploaded config."),409
+ return jsonify(ok=True,message="EduGeyser started.")
 if __name__=="__main__": app.run(host="0.0.0.0",port=int(os.environ.get("BLOCKPILOT_PORT","8765")),threaded=True)
