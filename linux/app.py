@@ -75,6 +75,16 @@ def create():
  props=["# Managed by BlockPilot",f"server-port={port}","server-ip=127.0.0.1",f"motd={name}","online-mode=false","enable-command-block=true",f"gamemode={gm}",f"difficulty={diff}","level-name=world",f"level-seed={seed}","view-distance=8","simulation-distance=6","max-players=20"]
  (p/"server.properties").write_text("\n".join(props)+"\n")
  return jsonify(ok=True,world={**m,"id":slug,"running":False,"bridge_running":False}),201
+@app.post("/api/worlds/<slug>/eula")
+def accept_eula(slug):
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ if (request.get_json(silent=True) or {}).get("accepted") is not True:
+  return jsonify(error="Explicit Minecraft EULA acceptance is required."),400
+ m["eula_accepted"]=True
+ (p/"blockpilot.json").write_text(json.dumps(m,indent=2))
+ (p/"eula.txt").write_text("eula=true\\n")
+ return jsonify(ok=True,message="EULA acceptance saved for this world.")
 @app.post("/api/assets/<kind>")
 def upload_asset(kind):
  mapping={"paper":("paper.jar","paper.jar"),"edugeyser":("EduGeyser-Standalone.jar","EduGeyser-Standalone.jar"),"key":("key.pem","key.pem"),"config":("config.yml","edugeyser-config.yml")}
