@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-import json,os,re,secrets,shutil,socket,subprocess,threading,time
+"""BlockPilot Linux: hosted multi-world Paper + EduGeyser manager."""
+import json,os,re,secrets,shutil,socket,subprocess,threading,time,signal
 from pathlib import Path
+import yaml
 from flask import Flask,request,jsonify,send_from_directory,send_file
 ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; CFGFILE=ROOT/"config.json"; WEB=Path(__file__).parent/"web"
 for p in (ROOT,WORLDS,JARS): p.mkdir(parents=True,exist_ok=True)
 if not CFGFILE.exists(): CFGFILE.write_text(json.dumps({"token":secrets.token_urlsafe(32)},indent=2))
 CFG=json.loads(CFGFILE.read_text()); app=Flask(__name__,static_folder=None); app.config["MAX_CONTENT_LENGTH"]=512*1024*1024
-LOCK=threading.RLock(); PROCS={}; LOGS={}; NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
+NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 @app.before_request
 def auth():
  if request.path.startswith("/api/") and request.path!="/api/health":
@@ -16,7 +19,7 @@ def index(): return send_from_directory(WEB,"index.html")
 @app.get("/<path:p>")
 def static(p): return send_from_directory(WEB,p)
 @app.get("/api/health")
-def health(): return jsonify(ok=True,version="0.1.0")
+def health(): return jsonify(ok=True,version="0.2.0")
 def folder(slug):
  if not SLUG.fullmatch(slug): raise ValueError()
  p=(WORLDS/slug).resolve()
@@ -26,108 +29,154 @@ def meta(slug):
  p=folder(slug); f=p/"blockpilot.json"
  if not f.exists(): raise FileNotFoundError()
  return p,json.loads(f.read_text())
-def isrunning(slug):
- p=PROCS.get(slug); return bool(p and p.poll() is None)
+def alive(pool,slug):
+ p=pool.get(slug); return bool(p and p.poll() is None)
 def worlds():
  out=[]
  for f in WORLDS.glob("*/blockpilot.json"):
   try:
-   d=json.loads(f.read_text()); p=PROCS.get(f.parent.name)
-   out.append({**d,"id":f.parent.name,"running":bool(p and p.poll() is None)})
+   d=json.loads(f.read_text()); slug=f.parent.name
+   out.append({**d,"id":slug,"running":alive(PAPER,slug),"bridge_running":alive(BRIDGE,slug)})
   except Exception: pass
  return sorted(out,key=lambda x:x.get("created",""))
-def addlog(slug,line):
+def addlog(slug,line,bridge=False):
  with LOCK:
-  LOGS.setdefault(slug,[]).append(time.strftime("%H:%M:%S")+"  "+line.rstrip()); LOGS[slug]=LOGS[slug][-500:]
-def pump(slug,p):
+  bucket=LOGS.setdefault(slug,{"paper":[],"bridge":[]})["bridge" if bridge else "paper"]
+  bucket.append(time.strftime("%H:%M:%S")+"  "+line.rstrip()); del bucket[:-500]
+def pump(slug,p,bridge=False):
  try:
-  for line in iter(p.stdout.readline,""): addlog(slug,line)
- finally: addlog(slug,"Server process exited.")
+  for line in iter(p.stdout.readline,""): addlog(slug,line,bridge)
+ finally: addlog(slug,"Process exited.",bridge)
+def port_free(port,udp=False,host="127.0.0.1"):
+ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM if udp else socket.SOCK_STREAM) as s:
+  try: s.bind((host,int(port))); return True
+  except OSError: return False
+def assets_state():
+ return {"paper":(JARS/"paper.jar").is_file(),"edugeyser":(JARS/"EduGeyser-Standalone.jar").is_file(),"key":(JARS/"key.pem").is_file(),"config":(JARS/"edugeyser-config.yml").is_file()}
 @app.get("/api/worlds")
-def listworlds(): return jsonify(worlds=worlds(),paper_jar=(JARS/"paper.jar").is_file())
+def listworlds(): return jsonify(worlds=worlds(),assets=assets_state())
 @app.post("/api/worlds")
 def create():
  d=request.get_json(silent=True) or {}; name=str(d.get("name","")).strip()
  if not NAME.fullmatch(name): return jsonify(error="World name: 1–32 letters, numbers, spaces, _ or -."),400
- try: port=int(d.get("port",25565))
- except Exception: return jsonify(error="Port must be numeric."),400
- if not 1024<=port<=65535 or any(w["port"]==port for w in worlds()): return jsonify(error="Port is invalid or already assigned."),409
+ try: port=int(d.get("port",25565)); bedport=int(d.get("bedrock_port",19132))
+ except Exception: return jsonify(error="Ports must be numeric."),400
+ if not 1024<=port<=65535 or not 1024<=bedport<=65535: return jsonify(error="Choose ports from 1024 to 65535."),400
+ if any(w["port"]==port or w["bedrock_port"]==bedport for w in worlds()): return jsonify(error="Java or Bedrock port is already assigned."),409
  slug=re.sub(r"[^a-z0-9]+","-",name.lower()).strip("-") or "world"; base=slug; i=2
  while (WORLDS/slug).exists(): slug=f"{base}-{i}"; i+=1
  p=folder(slug); p.mkdir(mode=0o750)
  gm=d.get("gamemode") if d.get("gamemode") in ("survival","creative","adventure","spectator") else "survival"
  diff=d.get("difficulty") if d.get("difficulty") in ("peaceful","easy","normal","hard") else "normal"
  seed=str(d.get("seed",""))[:64]
- m={"name":name,"port":port,"gamemode":gm,"difficulty":diff,"seed":seed,"created":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"eula_accepted":False}
+ m={"name":name,"port":port,"bedrock_port":bedport,"gamemode":gm,"difficulty":diff,"seed":seed,"created":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"eula_accepted":False}
  (p/"blockpilot.json").write_text(json.dumps(m,indent=2)); (p/"eula.txt").write_text("eula=false\n")
- (p/"server.properties").write_text("\n".join(["# BlockPilot",f"server-port={port}","server-ip=",f"motd={name}","online-mode=true","enable-command-block=true",f"gamemode={gm}",f"difficulty={diff}","level-name=world",f"level-seed={seed}","view-distance=8","simulation-distance=6","max-players=20"])+"\n")
- return jsonify(ok=True,world={**m,"id":slug,"running":False}),201
-@app.post("/api/jar")
-def uploadjar():
- f=request.files.get("file")
- if not f or f.filename!="paper.jar": return jsonify(error="Choose a compatible server JAR renamed to paper.jar."),400
- if any(isrunning(w["id"]) for w in worlds()): return jsonify(error="Stop all worlds before replacing Paper."),409
- tmp=JARS/"paper.jar.tmp"; f.save(tmp)
- if tmp.stat().st_size<1000000: tmp.unlink(missing_ok=True); return jsonify(error="File is too small to be a Paper server JAR."),400
- tmp.replace(JARS/"paper.jar"); return jsonify(ok=True,message="Paper JAR uploaded.")
-@app.post("/api/worlds/<slug>/eula")
-def eula(slug):
- try: p,m=meta(slug)
- except Exception: return jsonify(error="World not found."),404
- if (request.get_json(silent=True) or {}).get("accepted") is not True: return jsonify(error="Explicit EULA acceptance is required."),400
- m["eula_accepted"]=True; (p/"blockpilot.json").write_text(json.dumps(m,indent=2)); (p/"eula.txt").write_text("eula=true\n")
- return jsonify(ok=True)
+ # Paper is loopback-only; Education clients enter through EduGeyser/Floodgate.
+ props=["# Managed by BlockPilot",f"server-port={port}","server-ip=127.0.0.1",f"motd={name}","online-mode=false","enable-command-block=true",f"gamemode={gm}",f"difficulty={diff}","level-name=world",f"level-seed={seed}","view-distance=8","simulation-distance=6","max-players=20"]
+ (p/"server.properties").write_text("\n".join(props)+"\n")
+ return jsonify(ok=True,world={**m,"id":slug,"running":False,"bridge_running":False}),201
+@app.post("/api/assets/<kind>")
+def upload_asset(kind):
+ mapping={"paper":("paper.jar","paper.jar"),"edugeyser":("EduGeyser-Standalone.jar","EduGeyser-Standalone.jar"),"key":("key.pem","key.pem"),"config":("config.yml","edugeyser-config.yml")}
+ if kind not in mapping: return jsonify(error="Unknown asset type."),404
+ if any(alive(PAPER,w["id"]) or alive(BRIDGE,w["id"]) for w in worlds()): return jsonify(error="Stop all worlds before replacing shared server assets."),409
+ expected,target=mapping[kind]; f=request.files.get("file")
+ if not f or Path(f.filename or "").name!=f.filename or f.filename!=expected: return jsonify(error=f"Choose a file named {expected}."),400
+ tmp=JARS/(target+".upload"); f.save(tmp)
+ if kind in ("paper","edugeyser") and tmp.stat().st_size<1000000: tmp.unlink(missing_ok=True); return jsonify(error="File is too small to be a valid server JAR."),400
+ if kind=="key" and tmp.stat().st_size<100: tmp.unlink(missing_ok=True); return jsonify(error="Key file is unexpectedly small."),400
+ if kind=="config":
+  try:
+   cfg=yaml.safe_load(tmp.read_text())
+   if not isinstance(cfg,dict) or not isinstance(cfg.get("java",{}),dict) or not isinstance(cfg.get("bedrock",{}),dict): raise ValueError()
+  except Exception: tmp.unlink(missing_ok=True); return jsonify(error="Config must be a valid EduGeyser YAML config with java and bedrock sections."),400
+ tmp.replace(JARS/target); return jsonify(ok=True,message=f"{expected} uploaded.",assets=assets_state())
+def launch_bridge(slug):
+ p,m=meta(slug)
+ needed=assets_state()
+ if not all(needed[k] for k in ("edugeyser","key","config")):
+  addlog(slug,"Education bridge not started: upload EduGeyser JAR, key.pem and config.yml in Settings.",True); return
+ if alive(BRIDGE,slug): return
+ if not port_free(m["bedrock_port"],udp=True,host="0.0.0.0"):
+  addlog(slug,f"Bedrock UDP port {m['bedrock_port']} is already in use.",True); return
+ dest=p/"edugeyser"; dest.mkdir(exist_ok=True)
+ shutil.copy2(JARS/"EduGeyser-Standalone.jar",dest/"EduGeyser-Standalone.jar")
+ shutil.copy2(JARS/"key.pem",dest/"key.pem")
+ # Also provide the same Floodgate key to the Paper Floodgate plugin.
+ floodgate=p/"plugins"/"floodgate"; floodgate.mkdir(parents=True,exist_ok=True); shutil.copy2(JARS/"key.pem",floodgate/"key.pem")
+ cfg=yaml.safe_load((JARS/"edugeyser-config.yml").read_text())
+ cfg.setdefault("java",{})["address"]="127.0.0.1"; cfg["java"]["port"]=m["port"]
+ cfg.setdefault("bedrock",{})["address"]="0.0.0.0"; cfg["bedrock"]["port"]=m["bedrock_port"]
+ cfg["auth-type"]="floodgate"; cfg["floodgate-key-file"]="key.pem"
+ (dest/"config.yml").write_text(yaml.safe_dump(cfg,sort_keys=False,allow_unicode=True))
+ try:
+  proc=subprocess.Popen([os.environ.get("BLOCKPILOT_JAVA","java"),"-jar",str(dest/"EduGeyser-Standalone.jar")],cwd=dest,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True)
+ except Exception as e: addlog(slug,f"Could not launch EduGeyser: {e}",True); return
+ BRIDGE[slug]=proc; threading.Thread(target=pump,args=(slug,proc,True),daemon=True).start(); addlog(slug,"EduGeyser bridge launched.",True)
+def wait_then_bridge(slug,port):
+ deadline=time.monotonic()+90
+ while time.monotonic()<deadline:
+  p=PAPER.get(slug)
+  if not p or p.poll() is not None: return
+  try:
+   with socket.create_connection(("127.0.0.1",port),timeout=.5): launch_bridge(slug); return
+  except OSError: time.sleep(1)
+ addlog(slug,"Paper did not become ready within 90 seconds; Education bridge was not started.")
 @app.post("/api/worlds/<slug>/start")
 def start(slug):
  try: p,m=meta(slug)
  except Exception: return jsonify(error="World not found."),404
  with LOCK:
-  if isrunning(slug): return jsonify(error="Already running."),409
-  jar=JARS/"paper.jar"
-  if not jar.exists(): return jsonify(error="Upload paper.jar in Settings first."),409
+  if alive(PAPER,slug): return jsonify(error="Paper is already running."),409
+  if not (JARS/"paper.jar").is_file(): return jsonify(error="Upload paper.jar in Settings first."),409
   if not m.get("eula_accepted") or (p/"eula.txt").read_text().strip()!="eula=true": return jsonify(error="Accept the Minecraft EULA for this world first."),409
-  try:
-   with socket.socket() as s: s.bind(("0.0.0.0",m["port"]))
-  except OSError: return jsonify(error=f"Port {m['port']} is already in use."),409
-  try: proc=subprocess.Popen([os.environ.get("BLOCKPILOT_JAVA","java"),"-Xms1G","-Xmx2G","-jar",str(jar),"--nogui"],cwd=p,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True)
-  except FileNotFoundError: return jsonify(error="Java not found. Install a version compatible with your Paper build."),409
-  PROCS[slug]=proc; threading.Thread(target=pump,args=(slug,proc),daemon=True).start(); addlog(slug,"Started by BlockPilot.")
- return jsonify(ok=True,message="World starting.")
+  if not port_free(m["port"],host="127.0.0.1"): return jsonify(error=f"Java port {m['port']} is already in use."),409
+  try: proc=subprocess.Popen([os.environ.get("BLOCKPILOT_JAVA","java"),"-Xms1G","-Xmx2G","-jar",str(JARS/"paper.jar"),"--nogui"],cwd=p,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True)
+  except FileNotFoundError: return jsonify(error="Java not found. Install a runtime compatible with your Paper build."),409
+  except OSError as e: return jsonify(error=str(e)),500
+  PAPER[slug]=proc; threading.Thread(target=pump,args=(slug,proc),daemon=True).start(); threading.Thread(target=wait_then_bridge,args=(slug,m["port"]),daemon=True).start()
+ return jsonify(ok=True,message="Paper starting. EduGeyser will start automatically when Paper is ready and bridge files are installed.")
 @app.post("/api/worlds/<slug>/stop")
 def stop(slug):
  with LOCK:
-  p=PROCS.get(slug)
-  if not p or p.poll() is not None: return jsonify(error="Not running under BlockPilot."),409
+  g=BRIDGE.get(slug)
+  if g and g.poll() is None:
+   try: g.send_signal(signal.SIGINT); g.wait(timeout=10)
+   except Exception:
+    try: g.terminate()
+    except Exception: pass
+  p=PAPER.get(slug)
+  if not p or p.poll() is not None: return jsonify(error="Paper is not running under BlockPilot."),409
   try: p.stdin.write("stop\n"); p.stdin.flush()
   except Exception as e: return jsonify(error=str(e)),500
- return jsonify(ok=True,message="Graceful stop sent; world will save.")
+ return jsonify(ok=True,message="EduGeyser stopped; Paper graceful save/stop sent.")
 @app.post("/api/worlds/<slug>/command")
 def command(slug):
  cmd=str((request.get_json(silent=True) or {}).get("command","")).strip()
  if not cmd or len(cmd)>300 or any(c in cmd for c in "\r\n\0"): return jsonify(error="Enter one command (max 300 characters)."),400
- p=PROCS.get(slug)
- if not p or p.poll() is not None: return jsonify(error="World is not running."),409
+ p=PAPER.get(slug)
+ if not p or p.poll() is not None: return jsonify(error="Paper is not running."),409
  p.stdin.write(cmd+"\n"); p.stdin.flush(); return jsonify(ok=True)
 @app.get("/api/worlds/<slug>/logs")
 def logs(slug):
  try: folder(slug)
  except Exception: return jsonify(error="Invalid world ID."),400
- return jsonify(lines=LOGS.get(slug,[])[-300:])
+ return jsonify(paper=LOGS.get(slug,{}).get("paper",[])[-300:],bridge=LOGS.get(slug,{}).get("bridge",[])[-300:])
 @app.post("/api/worlds/<slug>/plugins")
 def plugins(slug):
  try: p,m=meta(slug)
  except Exception: return jsonify(error="World not found."),404
- if isrunning(slug): return jsonify(error="Stop world before installing plugins."),409
+ if alive(PAPER,slug): return jsonify(error="Stop world before installing plugins."),409
  f=request.files.get("file")
  if not f or not f.filename or Path(f.filename).name!=f.filename or not f.filename.endswith(".jar"): return jsonify(error="Choose a .jar plugin."),400
  dest=p/"plugins"; dest.mkdir(exist_ok=True); target=dest/f.filename
  if target.exists(): return jsonify(error="File already exists; refusing to overwrite."),409
- f.save(target); return jsonify(ok=True,message="Plugin uploaded.")
+ f.save(target); return jsonify(ok=True,message="Plugin uploaded. The Floodgate plugin is required for EduGeyser authentication.")
 @app.delete("/api/worlds/<slug>")
 def delete(slug):
  try: p,m=meta(slug)
  except Exception: return jsonify(error="World not found."),404
- if isrunning(slug): return jsonify(error="Stop world before deleting."),409
+ if alive(PAPER,slug) or alive(BRIDGE,slug): return jsonify(error="Stop the world before deleting."),409
  if (request.get_json(silent=True) or {}).get("confirm")!=slug: return jsonify(error="Confirmation mismatch."),400
  shutil.rmtree(p); LOGS.pop(slug,None); return jsonify(ok=True)
 @app.get("/api/worlds/<slug>/download")
