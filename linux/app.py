@@ -97,7 +97,7 @@ def launch_bridge(slug):
  if not all(needed[k] for k in ("edugeyser","key","config")):
   addlog(slug,"Education bridge not started: upload EduGeyser JAR, key.pem and config.yml in Settings.",True); return
  if alive(BRIDGE,slug): return
- if not port_free(m["bedrock_port"],udp=True,host="0.0.0.0"):
+ if not port_free(m["bedrock_port"],udp=True,host="0.0.0.0") or not port_free(m["bedrock_port"],udp=False,host="0.0.0.0"):
   addlog(slug,f"Bedrock UDP port {m['bedrock_port']} is already in use.",True); return
  dest=p/"edugeyser"; dest.mkdir(exist_ok=True)
  shutil.copy2(JARS/"EduGeyser-Standalone.jar",dest/"EduGeyser-Standalone.jar")
