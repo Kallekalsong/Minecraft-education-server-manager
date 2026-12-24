@@ -57,7 +57,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(r.status_code,404)
   r=self.client.post("/api/assets/paper",headers=self.h,data={"file":(io.BytesIO(b"tiny"),"paper.jar")},content_type="multipart/form-data")
   self.assertEqual(r.status_code,400)
-  r=self.client.post("/api/assets/config",headers=self.h,data={"file":(io.BytesIO(b"java: []\\nbedrock: {}\\n"),"config.yml")},content_type="multipart/form-data")
+  r=self.client.post("/api/assets/config",headers=self.h,data={"file":(io.BytesIO(b"java: []\nbedrock: {}\n"),"config.yml")},content_type="multipart/form-data")
   self.assertEqual(r.status_code,400)
  def test_valid_shared_asset_uploads(self):
   r=self.client.post("/api/assets/paper",headers=self.h,data={"file":(io.BytesIO(b"x"*1000001),"paper.jar")},content_type="multipart/form-data")
@@ -66,7 +66,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(r.status_code,200,r.json)
   r=self.client.post("/api/assets/key",headers=self.h,data={"file":(io.BytesIO(b"k"*128),"key.pem")},content_type="multipart/form-data")
   self.assertEqual(r.status_code,200,r.json)
-  config=b"java:\\n  address: 127.0.0.1\\n  port: 25565\\nbedrock:\\n  address: 0.0.0.0\\n  port: 19132\\n"
+  config=b"java:\n  address: 127.0.0.1\n  port: 25565\nbedrock:\n  address: 0.0.0.0\n  port: 19132\n"
   r=self.client.post("/api/assets/config",headers=self.h,data={"file":(io.BytesIO(config),"config.yml")},content_type="multipart/form-data")
   self.assertEqual(r.status_code,200,r.json)
   self.assertTrue(all(self.app.assets_state().values()))
@@ -93,7 +93,7 @@ class Tests(unittest.TestCase):
     self.assertEqual(r.status_code,200,r.json)
     r=self.client.post(f"/api/worlds/{w['id']}/stop",headers=self.h)
     self.assertEqual(r.status_code,200,r.json)
-    self.assertIn("list\\nstop\\n",fake.stdin.getvalue())
+    self.assertIn("list\nstop\n",fake.stdin.getvalue())
   finally:
    self.app.PAPER.pop(w["id"],None)
    (self.app.JARS/"paper.jar").unlink(missing_ok=True)
