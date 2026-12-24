@@ -9,7 +9,7 @@ class Tests(unittest.TestCase):
  @classmethod
  def tearDownClass(c): c.tmp.cleanup()
  def create(self,name,port):
-  return self.client.post("/api/worlds",headers=self.h,json={"name":name,"port":port})
+  return self.client.post("/api/worlds",headers=self.h,json={"name":name,"port":port,"bedrock_port":19132+(port-25671)})
  def test_health(self): self.assertEqual(self.client.get("/api/health").status_code,200)
  def test_auth(self): self.assertEqual(self.client.get("/api/worlds").status_code,401)
  def test_create_world(self):
