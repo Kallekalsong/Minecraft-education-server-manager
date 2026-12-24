@@ -31,3 +31,5 @@ class Tests(unittest.TestCase):
   w=self.create("Download Test",25676).json["world"]
   r=self.client.get(f"/api/worlds/{w['id']}/download",headers=self.h); self.assertEqual(r.status_code,200)
 if __name__=="__main__": unittest.main()
+
+# Regression coverage includes explicit EULA endpoint persistence.
