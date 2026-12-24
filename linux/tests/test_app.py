@@ -1,4 +1,4 @@
-import os,tempfile,unittest,sys
+import os,tempfile,unittest,sys,io
 from pathlib import Path
 class Tests(unittest.TestCase):
  @classmethod
@@ -33,6 +33,48 @@ class Tests(unittest.TestCase):
  def test_bridge_route_returns_not_found_instead_of_server_error(self):
   r=self.client.post("/api/worlds/no-such-world/bridge/start",headers=self.h)
   self.assertEqual(r.status_code,404)
+ def test_logs_endpoint(self):
+  w=self.create("Logs Test",25682).json["world"]
+  self.assertEqual(self.client.get(f"/api/worlds/{w['id']}/logs",headers=self.h).status_code,200)
+  self.assertEqual(self.client.get("/api/worlds/invalid!/logs",headers=self.h).status_code,400)
+ def test_command_validation(self):
+  w=self.create("Command Test",25683).json["world"]
+  self.assertEqual(self.client.post(f"/api/worlds/{w['id']}/command",headers=self.h,json={"command":""}).status_code,400)
+  self.assertEqual(self.client.post(f"/api/worlds/{w['id']}/command",headers=self.h,json={"command":"list"}).status_code,409)
+ def test_plugin_upload_and_duplicate(self):
+  w=self.create("Plugin Test",25684).json["world"]
+  endpoint=f"/api/worlds/{w['id']}/plugins"
+  r=self.client.post(endpoint,headers=self.h,data={"file":(io.BytesIO(b"plugin"),"floodgate.jar")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,200,r.json)
+  r=self.client.post(endpoint,headers=self.h,data={"file":(io.BytesIO(b"plugin"),"floodgate.jar")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,409)
+ def test_plugin_upload_rejects_non_jar(self):
+  w=self.create("Bad Plugin",25685).json["world"]
+  r=self.client.post(f"/api/worlds/{w['id']}/plugins",headers=self.h,data={"file":(io.BytesIO(b"x"),"plugin.txt")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,400)
+ def test_asset_upload_validation(self):
+  r=self.client.post("/api/assets/not-real",headers=self.h)
+  self.assertEqual(r.status_code,404)
+  r=self.client.post("/api/assets/paper",headers=self.h,data={"file":(io.BytesIO(b"tiny"),"paper.jar")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,400)
+  r=self.client.post("/api/assets/config",headers=self.h,data={"file":(io.BytesIO(b"java: []\\nbedrock: {}\\n"),"config.yml")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,400)
+ def test_start_requires_paper(self):
+  w=self.create("No Paper",25686).json["world"]
+  (self.app.JARS/"paper.jar").unlink(missing_ok=True)
+  r=self.client.post(f"/api/worlds/{w['id']}/start",headers=self.h)
+  self.assertEqual(r.status_code,409)
+ def test_start_requires_eula(self):
+  w=self.create("No Eula",25687).json["world"]
+  (self.app.JARS/"paper.jar").write_bytes(b"x"*1000001)
+  r=self.client.post(f"/api/worlds/{w['id']}/start",headers=self.h)
+  self.assertEqual(r.status_code,409)
+  self.assertIn("EULA",r.json["error"])
+  (self.app.JARS/"paper.jar").unlink(missing_ok=True)
+ def test_bridge_start_requires_paper(self):
+  w=self.create("Bridge Offline",25688).json["world"]
+  r=self.client.post(f"/api/worlds/{w['id']}/bridge/start",headers=self.h)
+  self.assertEqual(r.status_code,409)
  def test_delete_confirmation(self):
   w=self.create("Delete Test",25675).json["world"]
   self.assertEqual(self.client.delete(f"/api/worlds/{w['id']}",headers=self.h,json={"confirm":"bad"}).status_code,400)
