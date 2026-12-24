@@ -109,6 +109,45 @@ class Tests(unittest.TestCase):
   self.assertEqual(r.status_code,409)
   self.assertIn("EULA",r.json["error"])
   (self.app.JARS/"paper.jar").unlink(missing_ok=True)
+ def test_bridge_start_configures_world_and_stops_cleanly(self):
+  w=self.create("Bridge Lifecycle",25690).json["world"]
+  world=self.app.folder(w["id"])
+  (world/"plugins").mkdir(exist_ok=True)
+  (world/"plugins"/"floodgate-test.jar").write_bytes(b"plugin")
+  (self.app.JARS/"EduGeyser-Standalone.jar").write_bytes(b"jar")
+  (self.app.JARS/"key.pem").write_bytes(b"key")
+  (self.app.JARS/"edugeyser-config.yml").write_text("java:\\n  address: 127.0.0.1\\n  port: 25565\\nbedrock:\\n  address: 0.0.0.0\\n  port: 19132\\n")
+  class FakeProc:
+   def __init__(self):
+    self.stdin=io.StringIO(); self.stdout=io.StringIO(); self.signals=[]
+   def poll(self): return None
+   def send_signal(self,sig): self.signals.append(sig)
+   def wait(self,timeout=None): return 0
+   def terminate(self): pass
+  class FakeConn:
+   def __enter__(self): return self
+   def __exit__(self,*args): return False
+  paper=FakeProc(); bridge=FakeProc(); self.app.PAPER[w["id"]]=paper
+  from unittest.mock import patch
+  try:
+   with patch.object(self.app.socket,"create_connection",return_value=FakeConn()), patch.object(self.app,"port_free",return_value=True), patch.object(self.app.subprocess,"Popen",return_value=bridge):
+    r=self.client.post(f"/api/worlds/{w['id']}/bridge/start",headers=self.h)
+    self.assertEqual(r.status_code,200,r.json)
+    self.assertIs(self.app.BRIDGE[w["id"]],bridge)
+    cfg=self.app.yaml.safe_load((world/"edugeyser"/"config.yml").read_text())
+    self.assertEqual(cfg["java"]["address"],"127.0.0.1")
+    self.assertEqual(cfg["java"]["port"],w["port"])
+    self.assertEqual(cfg["bedrock"]["address"],"0.0.0.0")
+    self.assertEqual(cfg["bedrock"]["port"],w["bedrock_port"])
+    self.assertEqual(cfg["auth-type"],"floodgate")
+    r=self.client.post(f"/api/worlds/{w['id']}/stop",headers=self.h)
+    self.assertEqual(r.status_code,200,r.json)
+    self.assertTrue(bridge.signals)
+    self.assertIn("stop\\n",paper.stdin.getvalue())
+  finally:
+   self.app.PAPER.pop(w["id"],None); self.app.BRIDGE.pop(w["id"],None)
+   for filename in ("EduGeyser-Standalone.jar","key.pem","edugeyser-config.yml"):
+    (self.app.JARS/filename).unlink(missing_ok=True)
  def test_bridge_start_requires_paper(self):
   w=self.create("Bridge Offline",25688).json["world"]
   r=self.client.post(f"/api/worlds/{w['id']}/bridge/start",headers=self.h)
