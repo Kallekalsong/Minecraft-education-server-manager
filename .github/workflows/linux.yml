@@ -1,13 +1,7 @@
 name: BlockPilot Linux checks
 on:
   push:
-    paths:
-      - "linux/**"
-      - ".github/workflows/linux.yml"
   pull_request:
-    paths:
-      - "linux/**"
-      - ".github/workflows/linux.yml"
   workflow_dispatch:
 permissions:
   contents: read
