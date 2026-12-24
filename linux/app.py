@@ -62,7 +62,8 @@ def create():
  try: port=int(d.get("port",25565)); bedport=int(d.get("bedrock_port",19132))
  except Exception: return jsonify(error="Ports must be numeric."),400
  if not 1024<=port<=65535 or not 1024<=bedport<=65535: return jsonify(error="Choose ports from 1024 to 65535."),400
- if any(w["port"]==port or w["bedrock_port"]==bedport for w in worlds()): return jsonify(error="Java or Bedrock port is already assigned."),409
+ if port==bedport: return jsonify(error="Java and Bedrock ports must be different."),400
+ if any(port in (w["port"],w["bedrock_port"]) or bedport in (w["port"],w["bedrock_port"]) for w in worlds()): return jsonify(error="A Java or Bedrock port is already assigned to another world."),409
  slug=re.sub(r"[^a-z0-9]+","-",name.lower()).strip("-") or "world"; base=slug; i=2
  while (WORLDS/slug).exists(): slug=f"{base}-{i}"; i+=1
  p=folder(slug); p.mkdir(mode=0o750)
@@ -204,7 +205,7 @@ def download(slug):
    if f.is_file(): z.write(f,f.relative_to(p.parent))
  b.seek(0); return send_file(b,mimetype="application/zip",as_attachment=True,download_name=slug+".zip")
 @app.post("/api/worlds/<slug>/bridge/start")
-def bridge_start():
+def bridge_start(slug):
  try: p,m=meta(slug)
  except Exception: return jsonify(error="World not found."),404
  if not alive(PAPER,slug): return jsonify(error="Start Paper first."),409
