@@ -96,14 +96,15 @@ def launch_bridge(slug):
  needed=assets_state()
  if not all(needed[k] for k in ("edugeyser","key","config")):
   addlog(slug,"Education bridge not started: upload EduGeyser JAR, key.pem and config.yml in Settings.",True); return
+ plugins=p/"plugins"
+ if not any("floodgate" in x.name.lower() and x.suffix.lower()==".jar" for x in plugins.glob("*.jar")):
+  addlog(slug,"Education bridge not started: install the matching Floodgate plugin JAR in this world first.",True); return
  if alive(BRIDGE,slug): return
  if not port_free(m["bedrock_port"],udp=True,host="0.0.0.0") or not port_free(m["bedrock_port"],udp=False,host="0.0.0.0"):
   addlog(slug,f"Bedrock UDP port {m['bedrock_port']} is already in use.",True); return
  dest=p/"edugeyser"; dest.mkdir(exist_ok=True)
  shutil.copy2(JARS/"EduGeyser-Standalone.jar",dest/"EduGeyser-Standalone.jar")
  shutil.copy2(JARS/"key.pem",dest/"key.pem")
- # Also provide the same Floodgate key to the Paper Floodgate plugin.
- floodgate=p/"plugins"/"floodgate"; floodgate.mkdir(parents=True,exist_ok=True); shutil.copy2(JARS/"key.pem",floodgate/"key.pem")
  cfg=yaml.safe_load((JARS/"edugeyser-config.yml").read_text())
  cfg.setdefault("java",{})["address"]="127.0.0.1"; cfg["java"]["port"]=m["port"]
  cfg.setdefault("bedrock",{})["address"]="0.0.0.0"; cfg["bedrock"]["port"]=m["bedrock_port"]
@@ -130,6 +131,9 @@ def start(slug):
   if alive(PAPER,slug): return jsonify(error="Paper is already running."),409
   if not (JARS/"paper.jar").is_file(): return jsonify(error="Upload paper.jar in Settings first."),409
   if not m.get("eula_accepted") or (p/"eula.txt").read_text().strip()!="eula=true": return jsonify(error="Accept the Minecraft EULA for this world first."),409
+  # Seed Floodgate with the matching key before Paper loads its plugin.
+  if (JARS/"key.pem").is_file():
+   floodgate=p/"plugins"/"floodgate"; floodgate.mkdir(parents=True,exist_ok=True); shutil.copy2(JARS/"key.pem",floodgate/"key.pem")
   if not port_free(m["port"],host="127.0.0.1"): return jsonify(error=f"Java port {m['port']} is already in use."),409
   try: proc=subprocess.Popen([os.environ.get("BLOCKPILOT_JAVA","java"),"-Xms1G","-Xmx2G","-jar",str(JARS/"paper.jar"),"--nogui"],cwd=p,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True)
   except FileNotFoundError: return jsonify(error="Java not found. Install a runtime compatible with your Paper build."),409
