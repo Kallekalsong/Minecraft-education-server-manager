@@ -83,7 +83,7 @@ def accept_eula(slug):
   return jsonify(error="Explicit Minecraft EULA acceptance is required."),400
  m["eula_accepted"]=True
  (p/"blockpilot.json").write_text(json.dumps(m,indent=2))
- (p/"eula.txt").write_text("eula=true\\n")
+ (p/"eula.txt").write_text("eula=true\n")
  return jsonify(ok=True,message="EULA acceptance saved for this world.")
 @app.post("/api/assets/<kind>")
 def upload_asset(kind):
