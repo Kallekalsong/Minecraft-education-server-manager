@@ -163,7 +163,7 @@ def paper_versions():
  versions=[]
  if isinstance(groups,dict):
   for group in groups.values():
-   if isinstance(group,list): versions.extend(v for v in group if isinstance(v,str) and re.fullmatch(r"[0-9]+(?:\\.[0-9]+){1,3}",v))
+   if isinstance(group,list): versions.extend(v for v in group if isinstance(v,str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}",v))
  return sorted(set(versions),key=lambda v:tuple(int(x) for x in v.split(".")),reverse=True)[:40]
 @app.get("/api/software/paper/versions")
 def paper_version_list():
@@ -174,7 +174,7 @@ def paper_install():
  if any(alive(PAPER,w["id"]) or alive(BRIDGE,w["id"]) for w in worlds()):
   return jsonify(error="Stop every world before installing or replacing the shared Paper server JAR."),409
  version=str((request.get_json(silent=True) or {}).get("version","")).strip()
- if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+){1,3}",version): return jsonify(error="Choose a valid Minecraft version."),400
+ if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}",version): return jsonify(error="Choose a valid Minecraft version."),400
  try:
   if version not in paper_versions(): return jsonify(error="That Paper version is not currently listed by PaperMC."),400
   builds=paper_json(PAPER_API+"/projects/paper/versions/"+version+"/builds?channel=STABLE")
