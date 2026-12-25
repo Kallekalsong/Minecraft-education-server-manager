@@ -7,14 +7,18 @@ from flask import Flask,request,jsonify,send_from_directory,send_file,session
 ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; WEB=Path(__file__).parent/"web"
 for p in (ROOT,WORLDS,JARS): p.mkdir(parents=True,exist_ok=True)
 AUTHFILE=ROOT/"auth.json"; KEYFILE=ROOT/"session.key"; SETUPFILE=ROOT/"setup.key"
-if not KEYFILE.exists(): KEYFILE.write_text(secrets.token_hex(32))
+def create_private_file(path,value):
+ try: fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0),0o600)
+ except FileExistsError: return
+ with os.fdopen(fd,"w") as f: f.write(value); f.flush(); os.fsync(f.fileno())
+create_private_file(KEYFILE,secrets.token_hex(32))
 KEYFILE.chmod(0o600)
-if not AUTHFILE.exists() and not SETUPFILE.exists(): SETUPFILE.write_text(secrets.token_urlsafe(32))
+if not AUTHFILE.exists(): create_private_file(SETUPFILE,secrets.token_urlsafe(32))
 if SETUPFILE.exists(): SETUPFILE.chmod(0o600)
 app=Flask(__name__,static_folder=None); app.secret_key=KEYFILE.read_text().strip()
 if len(app.secret_key)<64: raise RuntimeError("BlockPilot session key is invalid; preserve a 64-character session.key.")
 app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",SESSION_COOKIE_SECURE=os.environ.get("BLOCKPILOT_COOKIE_SECURE","0")=="1",PERMANENT_SESSION_LIFETIME=43200)
-LOCK=threading.RLock(); AUTH_LOCK=threading.Lock(); LOGIN_ATTEMPTS={}; PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
+LOCK=threading.RLock(); AUTH_LOCK=threading.Lock(); LOGIN_LOCK=threading.Lock(); LOGIN_ATTEMPTS={}; PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
 NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$"); USERNAME=re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 def account():
  try: data=json.loads(AUTHFILE.read_text())
@@ -34,7 +38,7 @@ def security_headers(response):
  response.headers["X-Frame-Options"]="DENY"
  response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
  response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=()"
- response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+ response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
  if app.config["SESSION_COOKIE_SECURE"]: response.headers["Strict-Transport-Security"]="max-age=31536000"
  return response
 @app.before_request
@@ -67,7 +71,7 @@ def auth_setup():
   if not USERNAME.fullmatch(username): return jsonify(error="Username must be 3–32 characters: letters, numbers, dot, underscore or hyphen."),400
   if not isinstance(password,str) or len(password)<12 or len(password)>256: return jsonify(error="Password must be at least 12 characters."),400
   from werkzeug.security import generate_password_hash
-  save_account({"username":username,"password_hash":generate_password_hash(password)})
+  save_account({"username":username,"password_hash":generate_password_hash(password,method="scrypt")})
   SETUPFILE.unlink(missing_ok=True)
   session.clear(); session.permanent=True; session["username"]=username; session["csrf"]=secrets.token_urlsafe(32)
   return jsonify(ok=True,username=username,csrf=session["csrf"])
@@ -76,14 +80,18 @@ def auth_login():
  ip=request.remote_addr or "unknown"; now=time.time(); attempts=[t for t in LOGIN_ATTEMPTS.get(ip,[]) if now-t<900]
  if len(attempts)>=5: return jsonify(error="Too many sign-in attempts. Try again in 15 minutes."),429
  d=request.get_json(silent=True); d=d if isinstance(d,dict) else {}; username=str(d.get("username","")).strip(); password=d.get("password","")
+ with LOGIN_LOCK:
+  if len(LOGIN_ATTEMPTS)>4096: LOGIN_ATTEMPTS.clear()
+  attempts=[t for t in LOGIN_ATTEMPTS.get(ip,[]) if now-t<900]
+  if len(attempts)>=5: return jsonify(error="Too many sign-in attempts. Try again in 15 minutes."),429
+  attempts.append(now); LOGIN_ATTEMPTS[ip]=attempts
  data=account()
  from werkzeug.security import check_password_hash
  try: valid=bool(data and secrets.compare_digest(username,data.get("username","")) and isinstance(password,str) and check_password_hash(data.get("password_hash",""),password))
  except (ValueError,TypeError): valid=False
- if not valid:
-  attempts.append(now); LOGIN_ATTEMPTS[ip]=attempts
-  return jsonify(error="Incorrect username or password."),401
- LOGIN_ATTEMPTS.pop(ip,None); session.clear(); session.permanent=True; session["username"]=data["username"]; session["csrf"]=secrets.token_urlsafe(32)
+ if not valid: return jsonify(error="Incorrect username or password."),401
+ with LOGIN_LOCK: LOGIN_ATTEMPTS.pop(ip,None)
+ session.clear(); session.permanent=True; session["username"]=data["username"]; session["csrf"]=secrets.token_urlsafe(32)
  return jsonify(ok=True,username=session["username"],csrf=session["csrf"])
 @app.post("/api/auth/logout")
 def auth_logout():
