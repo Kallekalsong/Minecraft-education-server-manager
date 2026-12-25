@@ -2,19 +2,86 @@
 """BlockPilot Linux: hosted multi-world Paper + EduGeyser manager."""
 import json,os,re,secrets,shutil,socket,subprocess,threading,time,signal
 from pathlib import Path,PurePosixPath
+from datetime import timedelta
+from werkzeug.security import generate_password_hash,check_password_hash
 import tempfile
 import yaml
-from flask import Flask,request,jsonify,send_from_directory,send_file
+from flask import Flask,request,jsonify,send_from_directory,send_file,session
 ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; BACKUPS=ROOT/"backups"; CFGFILE=ROOT/"config.json"; WEB=Path(__file__).parent/"web"
 for p in (ROOT,WORLDS,JARS,BACKUPS): p.mkdir(parents=True,exist_ok=True)
 if not CFGFILE.exists(): CFGFILE.write_text(json.dumps({"token":secrets.token_urlsafe(32),"listen_host":"127.0.0.1"},indent=2))
-CFG=json.loads(CFGFILE.read_text()); app=Flask(__name__,static_folder=None); app.config["MAX_CONTENT_LENGTH"]=512*1024*1024
-LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
+CFG=json.loads(CFGFILE.read_text())
+if "session_key" not in CFG:
+ CFG["session_key"]=secrets.token_hex(32)
+ tmp=CFGFILE.with_suffix(".tmp"); tmp.write_text(json.dumps(CFG,indent=2)); tmp.replace(CFGFILE)
+app=Flask(__name__,static_folder=None); app.secret_key=CFG["session_key"]
+app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
+LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; STARTING=set(); AUTH_FAILURES={}
 NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 @app.before_request
 def auth():
- if request.path.startswith("/api/") and request.path!="/api/health":
-  if not secrets.compare_digest(request.headers.get("X-BlockPilot-Token",""),CFG["token"]): return jsonify(error="Unauthorized. Enter the installer access token."),401
+ if not request.path.startswith("/api/") or request.path in ("/api/health","/api/auth/status","/api/auth/setup","/api/auth/login"): return
+ token=request.headers.get("X-BlockPilot-Token","")
+ token_ok=bool(token) and secrets.compare_digest(token,CFG["token"])
+ session_ok=bool(session.get("authenticated"))
+ if not token_ok and not session_ok: return jsonify(error="Authentication required. Sign in to BlockPilot."),401
+ if session_ok and not token_ok and request.method in ("POST","PUT","PATCH","DELETE"):
+  if not secrets.compare_digest(request.headers.get("X-CSRF-Token",""),session.get("csrf","")): return jsonify(error="Security token expired. Refresh the page and try again."),403
+
+def persist_config():
+ tmp=CFGFILE.with_suffix(".tmp"); tmp.write_text(json.dumps(CFG,indent=2)); tmp.replace(CFGFILE)
+
+def auth_limited():
+ now=time.time(); ip=request.remote_addr or "unknown"
+ attempts=[t for t in AUTH_FAILURES.get(ip,[]) if now-t<900]
+ AUTH_FAILURES[ip]=attempts
+ return len(attempts)>=5
+
+def auth_failed():
+ ip=request.remote_addr or "unknown"; AUTH_FAILURES.setdefault(ip,[]).append(time.time())
+
+def establish_session():
+ session.clear(); session.permanent=True; session["authenticated"]=True; session["csrf"]=secrets.token_urlsafe(32)
+ return session["csrf"]
+
+@app.get("/api/auth/status")
+def auth_status():
+ return jsonify(setup_required=not bool(CFG.get("admin_password_hash")),authenticated=bool(session.get("authenticated")),csrf=session.get("csrf") if session.get("authenticated") else None)
+
+@app.post("/api/auth/setup")
+def auth_setup():
+ if CFG.get("admin_password_hash"): return jsonify(error="Administrator account is already configured. Sign in instead."),409
+ if auth_limited(): return jsonify(error="Too many attempts. Wait 15 minutes and try again."),429
+ password=str((request.get_json(silent=True) or {}).get("password",""))
+ if len(password)<12 or len(password)>256: auth_failed(); return jsonify(error="Choose a password between 12 and 256 characters."),400
+ CFG["admin_password_hash"]=generate_password_hash(password); persist_config()
+ csrf=establish_session()
+ return jsonify(ok=True,csrf=csrf),201
+
+@app.post("/api/auth/login")
+def auth_login():
+ if not CFG.get("admin_password_hash"): return jsonify(error="Complete first-run administrator setup first."),409
+ if auth_limited(): return jsonify(error="Too many attempts. Wait 15 minutes and try again."),429
+ password=str((request.get_json(silent=True) or {}).get("password",""))
+ if not check_password_hash(CFG["admin_password_hash"],password):
+  auth_failed(); return jsonify(error="Incorrect password."),401
+ AUTH_FAILURES.pop(request.remote_addr or "unknown",None)
+ csrf=establish_session()
+ return jsonify(ok=True,csrf=csrf)
+
+@app.post("/api/auth/logout")
+def auth_logout():
+ session.clear()
+ return jsonify(ok=True)
+
+@app.post("/api/auth/password")
+def auth_change_password():
+ d=request.get_json(silent=True) or {}; current=str(d.get("current_password","")); new=str(d.get("new_password",""))
+ if not check_password_hash(CFG.get("admin_password_hash",""),current): return jsonify(error="Current password is incorrect."),401
+ if len(new)<12 or len(new)>256: return jsonify(error="New password must be between 12 and 256 characters."),400
+ CFG["admin_password_hash"]=generate_password_hash(new); persist_config()
+ csrf=establish_session()
+ return jsonify(ok=True,csrf=csrf)
 @app.get("/")
 def index(): return send_from_directory(WEB,"index.html")
 @app.get("/<path:p>")
