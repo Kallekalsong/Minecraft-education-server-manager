@@ -11,9 +11,9 @@ Hosted Ubuntu control panel for multiple Minecraft Education-compatible worlds u
    cd linux
    sudo bash install.sh
    ```
-4. Open http://UBUNTU-IP:8765 and enter the secret token printed by the installer. Use a trusted LAN or Tailscale connection only.
+4. Open http://UBUNTU-IP:8765 and create your administrator username and password on the first visit. Use a trusted LAN or Tailscale connection only.
 
-The installer creates an unprivileged blockpilot service account, Python virtual environment and systemd service. Persistent data lives in /var/lib/blockpilot. It does not modify existing Docker services or firewall rules.
+The installer creates an unprivileged blockpilot service account, Python virtual environment and systemd service. Persistent data lives in /var/lib/blockpilot. The administrator hash is stored in auth.json and the persistent Flask session key in session.key; neither is part of the repository. Existing world and JAR data is preserved when upgrading. It does not modify existing Docker services or firewall rules.
 
 ## Configure Education support
 
@@ -44,7 +44,10 @@ sudo systemctl restart blockpilot
 
 ## Security and preview status
 
-- Keep the access token secret. Use trusted LAN/Tailscale only. Never port-forward port 8765.
+- The first visit creates the one administrator account. Use a unique password of at least 12 characters.
+- Passwords are stored as Werkzeug password hashes; sessions use a persistent server-side secret key, HttpOnly cookies, SameSite=Strict and a 12-hour lifetime.
+- Sign-in attempts are rate-limited per source IP. State-changing API requests require a session CSRF token.
+- Keep access to the panel on a trusted LAN/Tailscale network. Never port-forward port 8765. Enable HTTPS and set BLOCKPILOT_COOKIE_SECURE=1 when serving it behind a correctly configured TLS reverse proxy.
 - The panel runs as an unprivileged account and can write only to its data directory.
 - Paper binds to loopback; Bedrock clients connect through EduGeyser.
 - Java heap is currently fixed at 1G–2G per world.
