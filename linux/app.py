@@ -336,6 +336,94 @@ def command(slug):
  p.stdin.write(cmd+"\n"); p.stdin.flush(); return jsonify(ok=True)
 PLAYER_NAME=re.compile(r"^\+?[A-Za-z0-9_]{1,16}$")
 
+def read_properties(path):
+ out={}
+ if not path.is_file(): return out
+ for line in path.read_text().splitlines():
+  stripped=line.strip()
+  if stripped and not stripped.startswith("#") and "=" in line:
+   key,value=line.split("=",1); out[key.strip()]=value.strip()
+ return out
+
+@app.get("/api/worlds/<slug>/settings")
+def get_settings(slug):
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ props=read_properties(p/"server.properties")
+ return jsonify(settings={
+  "name":m.get("name",""),"port":m.get("port"),"bedrock_port":m.get("bedrock_port"),
+  "gamemode":props.get("gamemode",m.get("gamemode","survival")),
+  "difficulty":props.get("difficulty",m.get("difficulty","normal")),
+  "seed":props.get("level-seed",m.get("seed","")),
+  "max_players":props.get("max-players","20"),
+  "view_distance":props.get("view-distance","8"),
+  "simulation_distance":props.get("simulation-distance","6"),
+  "pvp":props.get("pvp","true").lower()=="true",
+  "allow_flight":props.get("allow-flight","false").lower()=="true",
+  "spawn_monsters":props.get("spawn-monsters","true").lower()=="true",
+  "command_blocks":props.get("enable-command-block","true").lower()=="true"
+ })
+
+@app.put("/api/worlds/<slug>/settings")
+def update_settings(slug):
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ if alive(PAPER,slug) or alive(BRIDGE,slug): return jsonify(error="Stop Paper and EduGeyser before changing instance settings."),409
+ d=request.get_json(silent=True) or {}; updates={}; meta_updates={}
+ name=str(d.get("name",m.get("name",""))).strip()
+ if not NAME.fullmatch(name): return jsonify(error="Server name must be 1–32 letters, numbers, spaces, _ or -."),400
+ meta_updates["name"]=name
+ for key,meta_key,default in (("port","port",m["port"]),("bedrock_port","bedrock_port",m["bedrock_port"])):
+  try: value=int(d.get(key,default))
+  except (TypeError,ValueError): return jsonify(error=f"{key} must be a number."),400
+  if not 1024<=value<=65535: return jsonify(error=f"{key} must be between 1024 and 65535."),400
+  meta_updates[meta_key]=value
+ if meta_updates["port"]==meta_updates["bedrock_port"]: return jsonify(error="Java and Bedrock ports must be different."),400
+ for w in worlds():
+  if w["id"]==slug: continue
+  if meta_updates["port"] in (w["port"],w["bedrock_port"]) or meta_updates["bedrock_port"] in (w["port"],w["bedrock_port"]):
+   return jsonify(error="One of these ports is already assigned to another world."),409
+ for key,allowed,default in (
+  ("gamemode",("survival","creative","adventure","spectator"),m.get("gamemode","survival")),
+  ("difficulty",("peaceful","easy","normal","hard"),m.get("difficulty","normal"))
+ ):
+  value=str(d.get(key,default)).lower()
+  if value not in allowed: return jsonify(error=f"Invalid {key}."),400
+  updates[key]=value; meta_updates[key]=value
+ seed=str(d.get("seed",m.get("seed","")))
+ if len(seed)>64 or not re.fullmatch(r"[A-Za-z0-9 _-]{0,64}",seed): return jsonify(error="Seed may contain up to 64 letters, numbers, spaces, _ or -."),400
+ updates["level-seed"]=seed; meta_updates["seed"]=seed
+ try:
+  for key,field,low,high,default in (("max-players","max_players",1,1000,20),("view-distance","view_distance",2,32,8),("simulation-distance","simulation_distance",2,32,6)):
+   value=int(d.get(field,read_properties(p/"server.properties").get(key,str(default))))
+   if not low<=value<=high: return jsonify(error=f"{field} must be between {low} and {high}."),400
+   updates[key]=str(value)
+ except (TypeError,ValueError): return jsonify(error="Player and distance settings must be whole numbers."),400
+ for key,field,default in (("pvp","pvp",True),("allow-flight","allow_flight",False),("spawn-monsters","spawn_monsters",True),("enable-command-block","command_blocks",True)):
+  value=d.get(field,read_properties(p/"server.properties").get(key,str(default).lower()))
+  if not isinstance(value,bool): return jsonify(error=f"{field} must be true or false."),400
+  updates[key]=str(value).lower()
+ updates["server-port"]=str(meta_updates["port"])
+ updates["motd"]=name
+ meta_updates["port"]=meta_updates["port"]; meta_updates["bedrock_port"]=meta_updates["bedrock_port"]
+ prop_path=p/"server.properties"; lines=prop_path.read_text().splitlines() if prop_path.exists() else []
+ result=[]; seen=set()
+ for line in lines:
+  stripped=line.strip()
+  if stripped and not stripped.startswith("#") and "=" in line:
+   key=line.split("=",1)[0].strip()
+   if key in updates:
+    if key not in seen: result.append(f"{key}={updates[key]}"); seen.add(key)
+    continue
+  result.append(line)
+ for key,value in updates.items():
+  if key not in seen: result.append(f"{key}={value}")
+ tmp=prop_path.with_name("server.properties.tmp"); tmp.write_text("\n".join(result)+"\n"); tmp.replace(prop_path)
+ m.update(meta_updates)
+ tmp=p/f"blockpilot.json.{os.getpid()}.{threading.get_ident()}.tmp"
+ tmp.write_text(json.dumps(m,indent=2)); tmp.replace(p/"blockpilot.json")
+ return jsonify(ok=True,message="Settings saved. Changes take effect the next time Paper starts.",settings=updates)
+
 @app.get("/api/worlds/<slug>/players")
 def list_players(slug):
  try: meta(slug)
