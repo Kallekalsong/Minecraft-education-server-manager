@@ -5,7 +5,7 @@ This roadmap describes the gap between the current repository and the intended m
 ## Milestone 1 — Protect the current Linux preview
 - [x] Exclude Floodgate private keys from world ZIP exports.
 - [x] Add a regression test for secret-free exports.
-- [ ] Graceful process shutdown when the service stops.
+- [x] Graceful process shutdown when the service stops.
 - [ ] Persist instance metadata and recover process state safely.
 - [ ] Add consistent, verified backups and restore safeguards.
 - [ ] Validate plugin uploads, config edits and world import paths.
