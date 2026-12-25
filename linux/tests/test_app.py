@@ -103,6 +103,9 @@ class Tests(unittest.TestCase):
  def test_create_world(self):
   r=self.create("Test World",25671); self.assertEqual(r.status_code,201,r.json)
   self.assertFalse(r.json["world"]["eula_accepted"]); self.assertTrue((Path(self.tmp.name)/"worlds"/r.json["world"]["id"]/"server.properties").exists())
+  invalid=self.client.post("/api/worlds",headers=self.h,json={"name":"Too Much RAM","port":25720,"bedrock_port":19220,"memory_max_mb":999999})
+  self.assertEqual(invalid.status_code,400)
+  self.assertFalse((Path(self.tmp.name)/"worlds"/"too-much-ram").exists())
  def test_duplicate_port(self):
   self.assertEqual(self.create("Port Owner",25672).status_code,201)
   self.assertEqual(self.create("Port Conflict",25672).status_code,409)
@@ -143,6 +146,9 @@ class Tests(unittest.TestCase):
   self.assertEqual(result["bedrock_port"],19210)
   self.assertEqual(result["gamemode"],"creative")
   self.assertFalse(result["pvp"])
+  self.assertEqual(result["memory_min_mb"],1024); self.assertEqual(result["memory_max_mb"],2048)
+  bad_memory=self.client.put(f"/api/worlds/{w['id']}/settings",headers=self.h,json={"memory_min_mb":4096,"memory_max_mb":2048})
+  self.assertEqual(bad_memory.status_code,400)
   invalid=self.client.put(f"/api/worlds/{w['id']}/settings",headers=self.h,json={"max_players":0})
   self.assertEqual(invalid.status_code,400)
   other=self.create("Port Collision",25711).json["world"]
@@ -243,9 +249,10 @@ class Tests(unittest.TestCase):
   fake=FakeProc()
   from unittest.mock import patch
   try:
-   with patch.object(self.app,"port_free",return_value=True), patch.object(self.app.subprocess,"Popen",return_value=fake), patch.object(self.app,"wait_then_bridge",lambda *args:None):
+   with patch.object(self.app,"port_free",return_value=True), patch.object(self.app.subprocess,"Popen",return_value=fake) as popen_mock, patch.object(self.app,"wait_then_bridge",lambda *args:None):
     r=self.client.post(f"/api/worlds/{w['id']}/start",headers=self.h)
     self.assertEqual(r.status_code,200,r.json)
+    self.assertIn("-Xms1024M",popen_mock.call_args.args[0]); self.assertIn("-Xmx2048M",popen_mock.call_args.args[0])
     r=self.client.post(f"/api/worlds/{w['id']}/command",headers=self.h,json={"command":"list"})
     self.assertEqual(r.status_code,200,r.json)
     r=self.client.post(f"/api/worlds/{w['id']}/stop",headers=self.h)
