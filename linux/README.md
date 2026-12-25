@@ -34,6 +34,12 @@ Create worlds with separate Java and Bedrock ports, game mode, difficulty and se
 
 World data is stored in /var/lib/blockpilot/worlds. Paper JAR, EduGeyser JAR, config and key are stored in /var/lib/blockpilot/jars. Back up this directory.
 
+## Backups and restore
+
+Open **Backups & restore** in the web panel, choose a world and create a snapshot. For consistency, the current implementation requires both Paper and EduGeyser to be stopped; it does not copy a world while files are changing. Backups are stored under `/var/lib/blockpilot/backups/<world-id>` and can be downloaded or deleted from the panel.
+
+Restore requires explicit confirmation. BlockPilot validates archive paths and rejects symlinks, private keys and manager metadata in the archive. It preserves the installed Floodgate keys, EULA marker and instance metadata, creates a safety backup, then replaces the instance directory. Keep an additional off-host backup for disaster recovery. Scheduled backups and retention policies are not implemented yet.
+
 ## Service commands
 
 ```bash
