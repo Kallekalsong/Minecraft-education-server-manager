@@ -19,7 +19,8 @@ Current implementation uses Flask routes and in-memory `PAPER`, `BRIDGE` and `LO
 
 ## Security boundaries
 
-- All Linux management API routes except health require `X-BlockPilot-Token`.
+- Linux management routes require either an authenticated password session with CSRF protection for state-changing requests, or the legacy administrator API token.
+- First-run setup stores a Werkzeug password hash; the panel uses signed 12-hour sessions with HttpOnly/SameSite cookies and a basic in-memory login rate limit.
 - The Linux service runs as the dedicated `blockpilot` user under systemd.
 - Per-world paths are resolved and validated through the world ID slug.
 - Plugin JARs and server JARs are executable code and must be treated as untrusted.
