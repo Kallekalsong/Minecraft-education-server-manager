@@ -13,6 +13,23 @@ class Tests(unittest.TestCase):
  def test_health(self): self.assertEqual(self.client.get("/api/health").status_code,200)
  def test_new_install_binds_to_localhost_by_default(self):
   self.assertEqual(self.app.CFG["listen_host"],"127.0.0.1")
+ def test_service_shutdown_gracefully_stops_managed_children(self):
+  class FakeProc:
+   def __init__(self):
+    self.stdin=io.StringIO(); self.signals=[]
+   def poll(self): return None
+   def wait(self,timeout=None): return 0
+   def send_signal(self,sig): self.signals.append(sig)
+   def terminate(self): self.signals.append("terminate")
+   def kill(self): self.signals.append("kill")
+  paper=FakeProc(); bridge=FakeProc()
+  self.app.PAPER["shutdown-test"]=paper
+  self.app.BRIDGE["shutdown-test"]=bridge
+  self.app.shutdown_all()
+  self.assertIn("stop\\n",paper.stdin.getvalue())
+  self.assertTrue(bridge.signals)
+  self.assertNotIn("shutdown-test",self.app.PAPER)
+  self.assertNotIn("shutdown-test",self.app.BRIDGE)
  def test_auth(self): self.assertEqual(self.client.get("/api/worlds").status_code,401)
  def test_create_world(self):
   r=self.create("Test World",25671); self.assertEqual(r.status_code,201,r.json)
