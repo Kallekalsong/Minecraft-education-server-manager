@@ -339,16 +339,16 @@ def stop(slug):
     try: g.terminate()
     except Exception: pass
   p=PAPER.get(slug)
-  if not p or p.poll() is not None: return jsonify(ok=True,message="EduGeyser stopped; Paper was already stopped.")
+  if not p or p.poll() is not None: return jsonify(ok=True,message="The server was already stopped.")
   try: p.stdin.write("stop\n"); p.stdin.flush()
   except Exception as e: return jsonify(error=str(e)),500
- return jsonify(ok=True,message="EduGeyser stopped; Paper graceful save/stop sent.")
+ return jsonify(ok=True,message="Education bridge stopped; server graceful save/stop sent.")
 @app.post("/api/worlds/<slug>/command")
 def command(slug):
  cmd=str((request.get_json(silent=True) or {}).get("command","")).strip()
  if not cmd or len(cmd)>300 or any(c in cmd for c in "\r\n\0"): return jsonify(error="Enter one command (max 300 characters)."),400
  p=PAPER.get(slug)
- if not p or p.poll() is not None: return jsonify(error="Paper is not running."),409
+ if not p or p.poll() is not None: return jsonify(error="The server is not running."),409
  p.stdin.write(cmd+"\n"); p.stdin.flush(); return jsonify(ok=True)
 @app.get("/api/worlds/<slug>/logs")
 def logs(slug):
