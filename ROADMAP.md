@@ -10,7 +10,8 @@ This roadmap describes the gap between the current repository and the intended m
 - [ ] Reconnect interactive console and persistent log streams after BlockPilot restarts.
 - [x] Add offline backups, private-key exclusion, guarded restore and automatic safety snapshots.
 - [ ] Add scheduled backup policies and retention management.
-- [ ] Validate plugin uploads, config edits and world import paths.
+- [x] Validate plugin uploads as bounded Paper plugin JARs with descriptors and safe filenames.
+- [ ] Validate config edits and world import paths.
 - [x] Add service bind-address setup with local-only default for new installs.
 
 ## Milestone 2 — Complete single-host server management
