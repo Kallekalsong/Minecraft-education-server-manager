@@ -9,7 +9,7 @@ id blockpilot >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sb
 install -d -o root -g root "$APP"; install -d -o blockpilot -g blockpilot "$DATA" "$DATA/worlds" "$DATA/jars"
 if [[ "$HERE" != "$APP" ]]; then cp -a "$HERE/." "$APP/"; fi
 python3 -m venv "$APP/.venv"; "$APP/.venv/bin/pip" install -r "$APP/requirements.txt"; chown -R root:root "$APP"
-if [[ ! -f "$DATA/config.json" ]]; then TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"; printf '{"token":"%s"}\n' "$TOKEN" > "$DATA/config.json"; fi
+if [[ ! -f "$DATA/config.json" ]]; then TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"; printf '{"token":"%s","listen_host":"127.0.0.1"}\n' "$TOKEN" > "$DATA/config.json"; fi
 chmod 640 "$DATA/config.json"; chown root:blockpilot "$DATA/config.json"
 cat > /etc/systemd/system/blockpilot.service <<EOF
 [Unit]
@@ -36,7 +36,8 @@ UMask=0027
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload; systemctl enable --now blockpilot
-echo "BlockPilot installed. Open http://$(hostname -I | awk '{print $1}'):8765"
+echo "BlockPilot installed. Local panel: http://127.0.0.1:8765"
+echo "Remote/LAN access is disabled by default. To enable it, edit $DATA/config.json and set listen_host to 0.0.0.0, then run: sudo systemctl restart blockpilot"
 echo "Access token:"; python3 -c 'import json; print(json.load(open("'"$DATA"'/config.json"))["token"])'
 echo "Logs: sudo journalctl -u blockpilot -f"
 echo "Restrict TCP 8765 to trusted LAN/Tailscale; never port-forward it."
