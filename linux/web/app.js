@@ -3,7 +3,7 @@ function toast(t){let e=$("#toast");e.textContent=t;e.classList.add("show");setT
 async function api(path,opts={}){let h={...(opts.headers||{}),"X-BlockPilot-Token":token};if(!(opts.body instanceof FormData))h["Content-Type"]="application/json";let r=await fetch(path,{...opts,headers:h}),d=await r.json().catch(()=>({error:"Bad response"}));if(!r.ok)throw Error(d.error||r.statusText);return d}
 async function auth(){if(token||asked)return;asked=true;token=(prompt("Enter the access token printed by the Ubuntu installer:")||"").trim();if(token)localStorage.bpLinuxToken=token}
 function card(w){let e=document.createElement("article");e.className="card";let top=document.createElement("div");top.className="cardtop";let ico=document.createElement("div");ico.className="worldicon";ico.textContent="⛏";let state=document.createElement("span");state.className="state "+(w.running?"on":"");state.textContent=w.bridge_running?"● EDUCATION ONLINE":w.running?"● PAPER RUNNING":"○ STOPPED";top.append(ico,state);let h=document.createElement("h3");h.textContent=w.name;let p=document.createElement("p");p.textContent="Java "+w.port+" · Education "+w.bedrock_port+" · "+w.gamemode;let actions=document.createElement("div");actions.className="actions";let add=(txt,fn,cl="action")=>{let b=document.createElement("button");b.className=cl;b.textContent=txt;b.onclick=fn;actions.append(b)};add(w.running?"Open console":"Start world",()=>w.running?open(w):start(w));if(w.running&&!w.bridge_running)add("Start Education bridge",()=>startBridge(w),"action");if(w.running||w.bridge_running)add("Stop safely",()=>stop(w),"action stop");add("Manage",()=>open(w),"action ghost");add("Download",()=>download(w),"action ghost");e.append(top,h,p,actions);return e}
-async function refresh(){try{let d=await api("/api/worlds");$("#count").textContent=d.worlds.length;$("#running").textContent=d.worlds.filter(w=>w.running).length;$("#jar").textContent=d.assets.paper?"READY":"MISSING";$("#paperAsset").textContent=d.assets.paper?"Uploaded":"Not uploaded";$("#geyserAsset").textContent=d.assets.edugeyser?"Uploaded":"Not uploaded";$("#keyAsset").textContent=d.assets.key?"Uploaded":"Not uploaded";$("#configAsset").textContent=d.assets.config?"Uploaded":"Not uploaded";$("#grid").replaceChildren();if(!d.worlds.length){let e=document.createElement("div");e.className="empty";e.textContent="No worlds yet. Create your first world below.";$("#grid").append(e)}else d.worlds.forEach(w=>$("#grid").append(card(w)));if(active){let w=d.worlds.find(x=>x.id===active.id);if(!w)close();else{active=w;$("#info").textContent="Port "+w.port+" · "+(w.running?"Running":"Stopped")}}}catch(e){if(token)toast(e.message)}}
+async function refresh(){try{let d=await api("/api/worlds");syncBackupWorlds(d.worlds);$("#count").textContent=d.worlds.length;$("#running").textContent=d.worlds.filter(w=>w.running).length;$("#jar").textContent=d.assets.paper?"READY":"MISSING";$("#paperAsset").textContent=d.assets.paper?"Uploaded":"Not uploaded";$("#geyserAsset").textContent=d.assets.edugeyser?"Uploaded":"Not uploaded";$("#keyAsset").textContent=d.assets.key?"Uploaded":"Not uploaded";$("#configAsset").textContent=d.assets.config?"Uploaded":"Not uploaded";$("#grid").replaceChildren();if(!d.worlds.length){let e=document.createElement("div");e.className="empty";e.textContent="No worlds yet. Create your first world below.";$("#grid").append(e)}else d.worlds.forEach(w=>$("#grid").append(card(w)));if(active){let w=d.worlds.find(x=>x.id===active.id);if(!w)close();else{active=w;$("#info").textContent="Port "+w.port+" · "+(w.running?"Running":"Stopped")}}}catch(e){if(token)toast(e.message)}}
 async function start(w){if(!w.eula_accepted){pending=w;$("#agree").checked=false;$("#accept").disabled=true;$("#eula").classList.remove("hidden");return}try{let d=await api("/api/worlds/"+w.id+"/start",{method:"POST"});toast(d.message);open(w);refresh()}catch(e){toast(e.message)}}
 async function startBridge(w){try{let d=await api("/api/worlds/"+w.id+"/bridge/start",{method:"POST"});toast(d.message);refresh()}catch(e){toast(e.message)}}
 async function stop(w){try{let d=await api("/api/worlds/"+w.id+"/stop",{method:"POST"});toast(d.message);refresh()}catch(e){toast(e.message)}}
@@ -17,6 +17,58 @@ $("#agree").onchange=e=>$("#accept").disabled=!e.target.checked;$("#cancel").onc
 $("#createForm").onsubmit=async e=>{e.preventDefault();let d=Object.fromEntries(new FormData(e.target).entries());d.port=Number(d.port);try{await api("/api/worlds",{method:"POST",body:JSON.stringify(d)});toast("World created");e.target.reset();refresh()}catch(err){toast(err.message)}};
 async function uploadAsset(kind,input){let f=input.files[0];if(!f)return;let d=new FormData();d.append("file",f);try{let r=await api("/api/assets/"+kind,{method:"POST",body:d});$("#jarMessage").textContent=r.message;toast(r.message);refresh()}catch(err){$("#jarMessage").textContent=err.message;toast(err.message)}input.value=""}
 $("#jarFile").onchange=e=>uploadAsset("paper",e.target);$("#edugeyserFile").onchange=e=>uploadAsset("edugeyser",e.target);$("#keyFile").onchange=e=>uploadAsset("key",e.target);$("#configFile").onchange=e=>uploadAsset("config",e.target);$("#logType").onchange=logs;
+$("#backupWorld").onchange=loadBackupList;$("#createBackup").onclick=createBackup;
+function syncBackupWorlds(worlds){
+ let sel=$("#backupWorld"),previous=sel.value;
+ sel.replaceChildren();
+ if(!worlds.length){let o=document.createElement("option");o.textContent="No worlds";o.value="";sel.append(o);$("#createBackup").disabled=true;$("#backupList").textContent="Create a world before making backups.";return}
+ $("#createBackup").disabled=false;
+ worlds.forEach(w=>{let o=document.createElement("option");o.value=w.id;o.textContent=w.name;sel.append(o)});
+ if(worlds.some(w=>w.id===previous))sel.value=previous;
+ if(sel.value!==previous)loadBackupList();
+}
+async function loadBackupList(){
+ let id=$("#backupWorld").value,list=$("#backupList");list.replaceChildren();
+ if(!id){list.textContent="Select a world to view its backups.";return}
+ try{
+  let d=await api("/api/worlds/"+id+"/backups");
+  if(!d.backups.length){let e=document.createElement("div");e.className="empty";e.textContent="No backups yet. Stop the world and create the first backup.";list.append(e);return}
+  d.backups.forEach(b=>{
+   let row=document.createElement("div");row.className="backupRow";
+   let details=document.createElement("div"),name=document.createElement("strong"),meta=document.createElement("small");
+   name.textContent=b.id;meta.textContent=new Date(b.created).toLocaleString()+" · "+formatBytes(b.size);details.append(name,meta);
+   let actions=document.createElement("div");actions.className="actions";
+   let add=(label,fn,cls="action")=>{let btn=document.createElement("button");btn.className=cls;btn.textContent=label;btn.onclick=fn;actions.append(btn)};
+   add("Download",()=>downloadBackup(id,b.id),"action ghost");
+   add("Restore",()=>restoreBackup(id,b.id),"action");
+   add("Delete",()=>deleteBackup(id,b.id),"action stop");
+   row.append(details,actions);list.append(row);
+  });
+ }catch(e){let empty=document.createElement("div");empty.className="empty";empty.textContent=e.message;list.append(empty)}
+}
+function formatBytes(n){if(n<1024)return n+" B";let u=["KB","MB","GB","TB"],i=-1;do{n/=1024;i++}while(n>=1024&&i<u.length-1);return n.toFixed(1)+" "+u[i]}
+async function createBackup(){
+ let id=$("#backupWorld").value;if(!id)return;
+ let btn=$("#createBackup");btn.disabled=true;
+ try{let d=await api("/api/worlds/"+id+"/backups",{method:"POST"});toast("Backup created: "+d.backup.id);await loadBackupList()}
+ catch(e){toast(e.message)}finally{btn.disabled=false}
+}
+async function downloadBackup(id,bid){
+ try{let r=await fetch("/api/worlds/"+id+"/backups/"+bid+"/download",{headers:{"X-BlockPilot-Token":token}});if(!r.ok){let d=await r.json().catch(()=>({}));throw Error(d.error||"Backup download failed")}
+ let blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=id+"-"+bid+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);toast("Backup download started")
+ }catch(e){toast(e.message)}
+}
+async function restoreBackup(id,bid){
+ if(!confirm("Restore this backup? Current instance files will be replaced. BlockPilot will first create a separate safety backup."))return;
+ try{let d=await api("/api/worlds/"+id+"/backups/"+bid+"/restore",{method:"POST",body:JSON.stringify({confirm:"restore:"+bid})});toast("Restored. Safety backup: "+d.safety_backup.id);await loadBackupList();refresh()}
+ catch(e){toast(e.message)}
+}
+async function deleteBackup(id,bid){
+ if(!confirm("Permanently delete backup "+bid+"?"))return;
+ try{await api("/api/worlds/"+id+"/backups/"+bid,{method:"DELETE",body:JSON.stringify({confirm:bid})});toast("Backup deleted");await loadBackupList()}
+ catch(e){toast(e.message)}
+}
+
 function pluginPicker(){let i=document.createElement("input");i.type="file";i.accept=".jar";i.onchange=async()=>{let f=i.files[0];if(!f||!active)return;let d=new FormData();d.append("file",f);try{let r=await api("/api/worlds/"+active.id+"/plugins",{method:"POST",body:d});toast(r.message)}catch(e){toast(e.message)}};i.click()}
 async function del(){if(!active||!confirm("Permanently delete "+active.name+" and all its world files?"))return;try{await api("/api/worlds/"+active.id,{method:"DELETE",body:JSON.stringify({confirm:active.id})});toast("World deleted");close();refresh()}catch(e){toast(e.message)}}
 async function download(w){try{let r=await fetch("/api/worlds/"+w.id+"/download",{headers:{"X-BlockPilot-Token":token}});if(!r.ok)throw Error("Download failed ("+r.status+")");let blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=w.id+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);toast("World download started")}catch(e){toast(e.message)}}
