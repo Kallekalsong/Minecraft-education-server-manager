@@ -64,17 +64,21 @@ class RecoveredProcess:
 def save_runtime(slug,kind,proc):
  pid=getattr(proc,"pid",None)
  if not isinstance(pid,int): return
- try: p,m=meta(slug)
- except Exception: return
- m[kind+"_pid"]=pid; m[kind+"_start_ticks"]=proc_start_ticks(pid)
- tmp=p/"blockpilot.json.tmp"; tmp.write_text(json.dumps(m,indent=2)); tmp.replace(p/"blockpilot.json")
+ with LOCK:
+  try: p,m=meta(slug)
+  except Exception: return
+  m[kind+"_pid"]=pid; m[kind+"_start_ticks"]=proc_start_ticks(pid)
+  tmp=p/f"blockpilot.json.{os.getpid()}.{threading.get_ident()}.tmp"
+  tmp.write_text(json.dumps(m,indent=2)); tmp.replace(p/"blockpilot.json")
 
 def clear_runtime(slug,kind,pid=None):
- try: p,m=meta(slug)
- except Exception: return
- if pid is not None and m.get(kind+"_pid")!=pid: return
- m.pop(kind+"_pid",None); m.pop(kind+"_start_ticks",None)
- tmp=p/"blockpilot.json.tmp"; tmp.write_text(json.dumps(m,indent=2)); tmp.replace(p/"blockpilot.json")
+ with LOCK:
+  try: p,m=meta(slug)
+  except Exception: return
+  if pid is not None and m.get(kind+"_pid")!=pid: return
+  m.pop(kind+"_pid",None); m.pop(kind+"_start_ticks",None)
+  tmp=p/f"blockpilot.json.{os.getpid()}.{threading.get_ident()}.tmp"
+  tmp.write_text(json.dumps(m,indent=2)); tmp.replace(p/"blockpilot.json")
 
 def recover_processes():
  if not Path("/proc").is_dir(): return
