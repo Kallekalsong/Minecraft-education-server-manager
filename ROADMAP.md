@@ -16,7 +16,8 @@ This roadmap describes the gap between the current repository and the intended m
 
 ## Milestone 2 — Complete single-host server management
 - [ ] Instance settings editor with unknown-key preservation.
-- [ ] Plugin inventory, replacement backup and restart warnings.
+- [x] Per-instance plugin inventory, confirmed removal and no-overwrite uploads.
+- [ ] Plugin replacement backups, enable/disable, load-error status and restart warnings.
 - [ ] Player roster and supported moderation actions.
 - [ ] Real-time chat and console events (WebSocket/SSE).
 - [ ] World import/export and safe restore.
