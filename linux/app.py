@@ -225,9 +225,10 @@ def create():
  gm=d.get("gamemode") if d.get("gamemode") in ("survival","creative","adventure","spectator") else "survival"
  diff=d.get("difficulty") if d.get("difficulty") in ("peaceful","easy","normal","hard") else "normal"
  seed=str(d.get("seed",""))[:64]
- try: memory_min=int(d.get("memory_min_mb",1024)); memory_max=int(d.get("memory_max_mb",2048))
- except (TypeError,ValueError): return jsonify(error="Memory allocation must be a whole number of megabytes."),400
  total_memory,_=system_memory_mb()
+ default_memory_max=min(2048,max(512,int(total_memory*.5))); default_memory_min=min(1024,default_memory_max)
+ try: memory_min=int(d.get("memory_min_mb",default_memory_min)); memory_max=int(d.get("memory_max_mb",default_memory_max))
+ except (TypeError,ValueError): return jsonify(error="Memory allocation must be a whole number of megabytes."),400
  if memory_min<512 or memory_max<memory_min or memory_max>min(32768,int(total_memory*.9)): return jsonify(error="Choose at least 512 MB minimum, a maximum no smaller than minimum, and stay below 90% of host RAM."),400
  p=folder(slug); p.mkdir(mode=0o750)
  m={"name":name,"port":port,"bedrock_port":bedport,"gamemode":gm,"difficulty":diff,"seed":seed,"memory_min_mb":memory_min,"memory_max_mb":memory_max,"created":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"eula_accepted":False}
