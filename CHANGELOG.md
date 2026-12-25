@@ -7,6 +7,7 @@
 - New Linux installations now bind the web panel to localhost; enabling LAN/Tailscale access requires an explicit config change.
 - The Linux service now attempts graceful EduGeyser and Paper shutdown when it receives SIGTERM/SIGINT or exits normally.
 - Linux instance metadata now persists process IDs and kernel start times. After an unexpected BlockPilot restart, surviving processes are recovered only after PID, start-time and command-line identity checks. Recovered processes can be observed and stopped safely; interactive stdin cannot be reattached.
+- Added a Linux backup manager with offline instance snapshots, private-key exclusion, archive downloads, confirmed deletion and guarded restore. Restores validate archive paths and symlinks, preserve installed Floodgate keys and manager metadata, and create a safety snapshot before replacing instance files.
 - Added architecture, development and roadmap documentation to describe the actual current implementation and remaining work.
 
 ## Existing preview
