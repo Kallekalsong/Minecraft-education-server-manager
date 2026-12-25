@@ -1,0 +1,15 @@
+# Changelog
+
+## Unreleased — Linux hardening
+
+- Prevented world ZIP exports from including `key.pem` files, including Floodgate/EduGeyser authentication keys.
+- Added a regression test asserting world data remains exportable while private keys are omitted.
+- Added architecture, development and roadmap documentation to describe the actual current implementation and remaining work.
+
+## Existing preview
+
+- Linux-hosted Paper + EduGeyser world manager.
+- Per-world directories, ports, game mode, difficulty, seed and explicit EULA acceptance.
+- Paper/EduGeyser asset uploads, Floodgate key provisioning and generated per-world bridge configuration.
+- Plugin JAR upload, console commands, recent logs and world ZIP download.
+- Token-authenticated Flask API and systemd installation.
