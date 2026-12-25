@@ -349,8 +349,11 @@ def plugins(slug):
   f.save(tmp)
   if tmp.stat().st_size>100*1024*1024: return jsonify(error="Plugin JAR exceeds the 100 MB upload limit."),413
   with zipfile.ZipFile(tmp) as jar:
-   names=set(jar.namelist())
-   if not ({"plugin.yml","paper-plugin.yml"}&names): return jsonify(error="This JAR has no plugin.yml or paper-plugin.yml descriptor; it is not recognized as a Paper plugin."),400
+   names=set(jar.namelist()); descriptor=next((name for name in ("paper-plugin.yml","plugin.yml") if name in names),None)
+   if not descriptor: return jsonify(error="This JAR has no plugin.yml or paper-plugin.yml descriptor; it is not recognized as a Paper plugin."),400
+   data=yaml.safe_load(jar.read(descriptor))
+   if not isinstance(data,dict) or not data.get("name") or not data.get("main") or not data.get("version"):
+    return jsonify(error="Plugin descriptor must contain name, main and version fields."),400
   tmp.replace(target)
  except zipfile.BadZipFile: return jsonify(error="The uploaded file is not a valid JAR/ZIP archive."),400
  except OSError as e: return jsonify(error=f"Plugin upload failed: {e}"),500
