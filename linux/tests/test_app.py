@@ -218,6 +218,10 @@ class Tests(unittest.TestCase):
   r=self.client.post(f"/api/worlds/{w['id']}/backups",headers=self.h)
   self.assertEqual(r.status_code,201,r.json); backup=r.json["backup"]["id"]
   archive=self.app.backup_file(w["id"],backup)
+  listing=self.client.get(f"/api/worlds/{w['id']}/backups",headers=self.h)
+  self.assertEqual(listing.status_code,200); self.assertEqual(listing.json["backups"][0]["id"],backup)
+  downloaded=self.client.get(f"/api/worlds/{w['id']}/backups/{backup}/download",headers=self.h)
+  self.assertEqual(downloaded.status_code,200)
   with zipfile.ZipFile(archive) as z:
    self.assertTrue(any(n.endswith("level.dat") for n in z.namelist()))
    self.assertFalse(any(n.lower().endswith("key.pem") for n in z.namelist()))
