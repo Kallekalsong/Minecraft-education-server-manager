@@ -11,9 +11,15 @@ ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WO
 for p in (ROOT,WORLDS,JARS,BACKUPS): p.mkdir(parents=True,exist_ok=True)
 if not CFGFILE.exists(): CFGFILE.write_text(json.dumps({"token":secrets.token_urlsafe(32),"listen_host":"127.0.0.1"},indent=2))
 CFG=json.loads(CFGFILE.read_text())
+def write_config_file():
+ tmp=CFGFILE.with_name(f"config.json.{os.getpid()}.{threading.get_ident()}.tmp")
+ fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+ with os.fdopen(fd,"w") as stream:
+  stream.write(json.dumps(CFG,indent=2)); stream.flush(); os.fsync(stream.fileno())
+ os.replace(tmp,CFGFILE); os.chmod(CFGFILE,0o600)
 if "session_key" not in CFG:
  CFG["session_key"]=secrets.token_hex(32)
- tmp=CFGFILE.with_suffix(".tmp"); tmp.write_text(json.dumps(CFG,indent=2)); tmp.replace(CFGFILE)
+ write_config_file()
 app=Flask(__name__,static_folder=None); app.secret_key=CFG["session_key"]
 app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
 LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; STARTING=set(); AUTH_FAILURES={}
@@ -29,7 +35,7 @@ def auth():
   if not secrets.compare_digest(request.headers.get("X-CSRF-Token",""),session.get("csrf","")): return jsonify(error="Security token expired. Refresh the page and try again."),403
 
 def persist_config():
- tmp=CFGFILE.with_suffix(".tmp"); tmp.write_text(json.dumps(CFG,indent=2)); tmp.replace(CFGFILE)
+ write_config_file()
 
 def auth_limited():
  now=time.time(); ip=request.remote_addr or "unknown"
