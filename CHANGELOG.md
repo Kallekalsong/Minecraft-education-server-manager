@@ -10,6 +10,7 @@
 - Added a Linux backup manager with offline instance snapshots, private-key exclusion, archive downloads, confirmed deletion and guarded restore. Restores validate archive paths and symlinks, preserve installed Floodgate keys and manager metadata, and create a safety snapshot before replacing instance files.
 - Added first-run administrator password setup (claimed using the installer token), Werkzeug password hashing, 12-hour signed sessions, HttpOnly/SameSite cookies, CSRF checks, basic login throttling, logout and password change. The existing API token remains available as a separate bearer credential.
 - Hardened Linux plugin uploads: enforce a 100 MB limit, validate JAR ZIP structure and Paper plugin descriptors, reject unsafe filenames and overwrites, and add per-world plugin inventory plus confirmed removal. The panel warns that plugins execute with server permissions.
+- Added a basic per-instance player roster from Paper join/leave/list output, Floodgate `+` name support, and validated player actions for kick/ban/pardon, whitelist, OP, heal/feed, game mode and private messages. Kill and inventory-clear actions require explicit confirmation; commands are never accepted as arbitrary player-supplied strings.
 - Added architecture, development and roadmap documentation to describe the actual current implementation and remaining work.
 
 ## Existing preview
