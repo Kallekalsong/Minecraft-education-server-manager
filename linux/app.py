@@ -222,7 +222,6 @@ def create():
  if any(port in (w["port"],w["bedrock_port"]) or bedport in (w["port"],w["bedrock_port"]) for w in worlds()): return jsonify(error="A Java or Bedrock port is already assigned to another world."),409
  slug=re.sub(r"[^a-z0-9]+","-",name.lower()).strip("-") or "world"; base=slug; i=2
  while (WORLDS/slug).exists(): slug=f"{base}-{i}"; i+=1
- p=folder(slug); p.mkdir(mode=0o750)
  gm=d.get("gamemode") if d.get("gamemode") in ("survival","creative","adventure","spectator") else "survival"
  diff=d.get("difficulty") if d.get("difficulty") in ("peaceful","easy","normal","hard") else "normal"
  seed=str(d.get("seed",""))[:64]
@@ -230,6 +229,7 @@ def create():
  except (TypeError,ValueError): return jsonify(error="Memory allocation must be a whole number of megabytes."),400
  total_memory,_=system_memory_mb()
  if memory_min<512 or memory_max<memory_min or memory_max>min(32768,int(total_memory*.9)): return jsonify(error="Choose at least 512 MB minimum, a maximum no smaller than minimum, and stay below 90% of host RAM."),400
+ p=folder(slug); p.mkdir(mode=0o750)
  m={"name":name,"port":port,"bedrock_port":bedport,"gamemode":gm,"difficulty":diff,"seed":seed,"memory_min_mb":memory_min,"memory_max_mb":memory_max,"created":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"eula_accepted":False}
  (p/"blockpilot.json").write_text(json.dumps(m,indent=2)); (p/"eula.txt").write_text("eula=false\n")
  # Paper is loopback-only; Education clients enter through EduGeyser/Floodgate.
