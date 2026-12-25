@@ -342,6 +342,7 @@ def plugins(slug):
  if alive(PAPER,slug) or alive(BRIDGE,slug): return jsonify(error="Stop Paper and EduGeyser before installing plugins."),409
  f=request.files.get("file")
  if not f or not f.filename or not PLUGIN_FILE.fullmatch(f.filename) or Path(f.filename).name!=f.filename: return jsonify(error="Choose a plugin JAR with a simple filename (letters, numbers, dot, _ or -)."),400
+ if request.content_length and request.content_length>105*1024*1024: return jsonify(error="Plugin upload exceeds the 100 MB limit."),413
  dest=p/"plugins"; dest.mkdir(exist_ok=True); target=dest/f.filename
  if target.exists(): return jsonify(error="File already exists; refusing to overwrite."),409
  tmp=dest/(f.filename+".upload")
@@ -351,11 +352,12 @@ def plugins(slug):
   with zipfile.ZipFile(tmp) as jar:
    names=set(jar.namelist()); descriptor=next((name for name in ("paper-plugin.yml","plugin.yml") if name in names),None)
    if not descriptor: return jsonify(error="This JAR has no plugin.yml or paper-plugin.yml descriptor; it is not recognized as a Paper plugin."),400
+   if jar.getinfo(descriptor).file_size>1024*1024: return jsonify(error="Plugin descriptor exceeds the 1 MB safety limit."),400
    data=yaml.safe_load(jar.read(descriptor))
    if not isinstance(data,dict) or not data.get("name") or not data.get("main") or not data.get("version"):
     return jsonify(error="Plugin descriptor must contain name, main and version fields."),400
   tmp.replace(target)
- except zipfile.BadZipFile: return jsonify(error="The uploaded file is not a valid JAR/ZIP archive."),400
+ except (zipfile.BadZipFile,RuntimeError,KeyError,yaml.YAMLError): return jsonify(error="The uploaded JAR or its plugin descriptor is invalid."),400
  except OSError as e: return jsonify(error=f"Plugin upload failed: {e}"),500
  finally: tmp.unlink(missing_ok=True)
  return jsonify(ok=True,message="Plugin uploaded. It will execute with Minecraft server permissions after the next start. Verify its source and compatibility first.")
