@@ -1,0 +1,43 @@
+# BlockPilot roadmap
+
+This roadmap describes the gap between the current repository and the intended multi-host product. Items are not complete until implemented and tested.
+
+## Milestone 1 — Protect the current Linux preview
+- [x] Exclude Floodgate private keys from world ZIP exports.
+- [x] Add a regression test for secret-free exports.
+- [ ] Graceful process shutdown when the service stops.
+- [ ] Persist instance metadata and recover process state safely.
+- [ ] Add consistent, verified backups and restore safeguards.
+- [ ] Validate plugin uploads, config edits and world import paths.
+- [ ] Add service bind-address setup with local-only default for new installs.
+
+## Milestone 2 — Complete single-host server management
+- [ ] Instance settings editor with unknown-key preservation.
+- [ ] Plugin inventory, replacement backup and restart warnings.
+- [ ] Player roster and supported moderation actions.
+- [ ] Real-time chat and console events (WebSocket/SSE).
+- [ ] World import/export and safe restore.
+- [ ] Resource usage and per-instance limits.
+- [ ] Installer upgrade/uninstall validation.
+
+## Milestone 3 — API and authentication foundation
+- [ ] Versioned `/api/v1` contract and OpenAPI documentation.
+- [ ] Secure first-run administrator setup, password hashing and expiring sessions.
+- [ ] CSRF protection, rate limits, audit trail and role-based authorization.
+- [ ] Authenticated WebSocket connections.
+- [ ] Stable host and instance IDs with persistent storage.
+
+## Milestone 4 — Multi-host and desktop
+- [ ] Host agent protocol and host enrollment.
+- [ ] Multiple host connections, status and resource telemetry.
+- [ ] Desktop app packaging and connection persistence.
+- [ ] Windows BlockPilot Server service.
+- [ ] Shared API client and feature parity plan.
+
+## Milestone 5 — Release confidence
+- [ ] Backend, frontend and integration coverage for all major workflows.
+- [ ] Browser-based visual inspection and interaction tests.
+- [ ] Clean Ubuntu install and upgrade test.
+- [ ] Windows installer and executable validation.
+- [ ] Security review and troubleshooting documentation.
+- [ ] Release artifacts and screenshots (publish only with explicit authorization).
