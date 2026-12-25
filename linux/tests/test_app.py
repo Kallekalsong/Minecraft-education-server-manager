@@ -142,6 +142,11 @@ class Tests(unittest.TestCase):
   self.assertEqual(r.status_code,400)
   r=self.client.post(f"/api/worlds/{w['id']}/plugins",headers=self.h,data={"file":(io.BytesIO(b"not-a-jar"),"fake.jar")},content_type="multipart/form-data")
   self.assertEqual(r.status_code,400)
+  import zipfile
+  malformed=io.BytesIO()
+  with zipfile.ZipFile(malformed,"w") as z: z.writestr("plugin.yml","name: [broken")
+  r=self.client.post(f"/api/worlds/{w['id']}/plugins",headers=self.h,data={"file":(io.BytesIO(malformed.getvalue()),"malformed.jar")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,400)
  def test_plugin_inventory_and_confirmed_removal(self):
   w=self.create("Plugin Inventory",25696).json["world"]; endpoint=f"/api/worlds/{w['id']}/plugins"
   r=self.client.post(endpoint,headers=self.h,data={"file":(io.BytesIO(self.plugin_jar()),"demo-plugin.jar")},content_type="multipart/form-data")
