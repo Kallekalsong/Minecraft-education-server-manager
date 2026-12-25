@@ -5,7 +5,7 @@ on:
       - "linux/**"
       - ".github/workflows/linux-tests.yml"
   push:
-    branches: [main]
+    branches: [main, feature/secure-login]
     paths:
       - "linux/**"
       - ".github/workflows/linux-tests.yml"
