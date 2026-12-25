@@ -13,7 +13,7 @@ class Tests(unittest.TestCase):
  def plugin_jar(self):
   import zipfile
   b=io.BytesIO()
-  with zipfile.ZipFile(b,"w") as z: z.writestr("plugin.yml","name: TestPlugin\\nversion: 1.0\\nmain: test.Plugin")
+  with zipfile.ZipFile(b,"w") as z: z.writestr("plugin.yml","name: TestPlugin\nversion: 1.0\nmain: test.Plugin")
   return b.getvalue()
  def test_health(self): self.assertEqual(self.client.get("/api/health").status_code,200)
  def test_new_install_binds_to_localhost_by_default(self):
