@@ -23,7 +23,7 @@ if "session_key" not in CFG:
 app=Flask(__name__,static_folder=None); app.secret_key=CFG["session_key"]
 app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",SESSION_COOKIE_SECURE=bool(CFG.get("secure_cookies",False)),PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
 LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; STARTING=set(); AUTH_FAILURES={}
-NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$"); PLUGIN_FILE=re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,123}\\.jar$",re.I)
 @app.before_request
 def auth():
  if not request.path.startswith("/api/") or request.path in ("/api/health","/api/auth/status","/api/auth/setup","/api/auth/login"): return
@@ -323,16 +323,51 @@ def logs(slug):
  try: folder(slug)
  except Exception: return jsonify(error="Invalid world ID."),400
  return jsonify(paper=LOGS.get(slug,{}).get("paper",[])[-300:],bridge=LOGS.get(slug,{}).get("bridge",[])[-300:])
-@app.post("/api/worlds/<slug>/plugins")
-def plugins(slug):
+@app.get("/api/worlds/<slug>/plugins")
+def list_plugins(slug):
  try: p,m=meta(slug)
  except Exception: return jsonify(error="World not found."),404
- if alive(PAPER,slug): return jsonify(error="Stop world before installing plugins."),409
+ out=[]
+ for f in (p/"plugins").glob("*.jar"):
+  try:
+   st=f.stat(); out.append({"name":f.name,"size":st.st_size,"modified":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(st.st_mtime))})
+  except OSError: continue
+ return jsonify(plugins=sorted(out,key=lambda x:x["name"].lower()))
+
+@app.post("/api/worlds/<slug>/plugins")
+def plugins(slug):
+ import zipfile
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ if alive(PAPER,slug) or alive(BRIDGE,slug): return jsonify(error="Stop Paper and EduGeyser before installing plugins."),409
  f=request.files.get("file")
- if not f or not f.filename or Path(f.filename).name!=f.filename or not f.filename.endswith(".jar"): return jsonify(error="Choose a .jar plugin."),400
+ if not f or not f.filename or not PLUGIN_FILE.fullmatch(f.filename) or Path(f.filename).name!=f.filename: return jsonify(error="Choose a plugin JAR with a simple filename (letters, numbers, dot, _ or -)."),400
  dest=p/"plugins"; dest.mkdir(exist_ok=True); target=dest/f.filename
  if target.exists(): return jsonify(error="File already exists; refusing to overwrite."),409
- f.save(target); return jsonify(ok=True,message="Plugin uploaded. The Floodgate plugin is required for EduGeyser authentication.")
+ tmp=dest/(f.filename+".upload")
+ try:
+  f.save(tmp)
+  if tmp.stat().st_size>100*1024*1024: return jsonify(error="Plugin JAR exceeds the 100 MB upload limit."),413
+  with zipfile.ZipFile(tmp) as jar:
+   names=set(jar.namelist())
+   if not ({"plugin.yml","paper-plugin.yml"}&names): return jsonify(error="This JAR has no plugin.yml or paper-plugin.yml descriptor; it is not recognized as a Paper plugin."),400
+  tmp.replace(target)
+ except zipfile.BadZipFile: return jsonify(error="The uploaded file is not a valid JAR/ZIP archive."),400
+ except OSError as e: return jsonify(error=f"Plugin upload failed: {e}"),500
+ finally: tmp.unlink(missing_ok=True)
+ return jsonify(ok=True,message="Plugin uploaded. It will execute with Minecraft server permissions after the next start. Verify its source and compatibility first.")
+
+@app.delete("/api/worlds/<slug>/plugins/<filename>")
+def delete_plugin(slug,filename):
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ if alive(PAPER,slug) or alive(BRIDGE,slug): return jsonify(error="Stop Paper and EduGeyser before removing plugins."),409
+ if not PLUGIN_FILE.fullmatch(filename): return jsonify(error="Invalid plugin filename."),400
+ target=(p/"plugins"/filename).resolve()
+ if target.parent!=(p/"plugins").resolve() or not target.is_file(): return jsonify(error="Plugin not found."),404
+ if (request.get_json(silent=True) or {}).get("confirm")!=filename: return jsonify(error="Confirmation mismatch."),400
+ target.unlink()
+ return jsonify(ok=True)
 @app.delete("/api/worlds/<slug>")
 def delete(slug):
  try: p,m=meta(slug)
