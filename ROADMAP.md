@@ -22,7 +22,8 @@ This roadmap describes the gap between the current repository and the intended m
 - [ ] Persistent player history, profiles, health/ping/location, richer actions and live event transport.
 - [ ] Real-time chat and console events (WebSocket/SSE).
 - [ ] World import/export and safe restore.
-- [ ] Resource usage and per-instance limits.
+- [x] Per-instance Java heap allocation with host RAM validation and aggregate checks before start.
+- [ ] Live CPU/RAM/disk/network telemetry and runtime resource quotas.
 - [ ] Installer upgrade/uninstall validation.
 
 ## Milestone 3 — API and authentication foundation
