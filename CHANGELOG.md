@@ -6,6 +6,7 @@
 - Added a regression test asserting world data remains exportable while private keys are omitted.
 - New Linux installations now bind the web panel to localhost; enabling LAN/Tailscale access requires an explicit config change.
 - The Linux service now attempts graceful EduGeyser and Paper shutdown when it receives SIGTERM/SIGINT or exits normally.
+- Linux instance metadata now persists process IDs and kernel start times. After an unexpected BlockPilot restart, surviving processes are recovered only after PID, start-time and command-line identity checks. Recovered processes can be observed and stopped safely; interactive stdin cannot be reattached.
 - Added architecture, development and roadmap documentation to describe the actual current implementation and remaining work.
 
 ## Existing preview
