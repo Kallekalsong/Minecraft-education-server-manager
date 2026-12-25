@@ -15,7 +15,7 @@ The two editions are not yet a shared client/server product. They have separate 
 
 The Linux service stores shared server assets in `$BLOCKPILOT_HOME/jars` and per-world instance data in `$BLOCKPILOT_HOME/worlds/<id>`. Each world has its own metadata, EULA marker, Paper properties, plugin directory and generated EduGeyser configuration. Paper is intended to bind to loopback; Education clients connect through the Bedrock bridge.
 
-Current implementation uses Flask routes and in-memory `PAPER`, `BRIDGE` and `LOGS` registries. Process state and recent log buffers are therefore not durable across service restarts. Treat this as a known reliability limitation until a supervised process registry is implemented.
+Current implementation uses Flask routes and in-memory `PAPER`, `BRIDGE` and `LOGS` registries, while persisting each managed process PID and Linux kernel start-time in its instance metadata. On service restart, the Linux edition verifies PID, start-time and `/proc/<pid>/cmdline` before recovering a signal-only process handle. This avoids mistaking a reused PID for the Minecraft process. A recovered process can be observed and stopped with SIGINT, but its original stdin/stdout pipes cannot be reattached: interactive console commands and pre-restart in-memory log history are unavailable until that instance is stopped and started again. A future host-agent supervisor should use durable log files and a reconnectable command channel.
 
 ## Security boundaries
 
