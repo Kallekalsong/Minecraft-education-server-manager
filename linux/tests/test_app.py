@@ -1,17 +1,96 @@
-import os,tempfile,unittest,sys,io
+import os,tempfile,unittest,sys,io,json
 from pathlib import Path
 class Tests(unittest.TestCase):
  @classmethod
  def setUpClass(c):
   c.tmp=tempfile.TemporaryDirectory(); os.environ["BLOCKPILOT_HOME"]=c.tmp.name
   sys.path.insert(0,str(Path(__file__).resolve().parents[1])); import app
-  c.app=app; c.client=app.app.test_client(); c.h={"X-BlockPilot-Token":app.CFG["token"]}
+  c.app=app; setup_client=app.app.test_client()
+  c.initial_status=setup_client.get("/api/auth/status").json
+  c.setup_code=(Path(c.tmp.name)/"setup.key").read_text().strip()
+  c.setup_response=setup_client.post("/api/auth/setup",json={"setup_code":c.setup_code,"username":"admin","password":"correct-horse-battery"})
+  c.setup_client=setup_client
  @classmethod
  def tearDownClass(c): c.tmp.cleanup()
+ def setUp(self):
+  self.client=self.app.app.test_client()
+  login=self.client.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"})
+  self.assertEqual(login.status_code,200,login.json)
+  self.h={"X-CSRF-Token":login.json["csrf"]}
  def create(self,name,port):
   return self.client.post("/api/worlds",headers=self.h,json={"name":name,"port":port,"bedrock_port":19132+(port-25671)})
- def test_health(self): self.assertEqual(self.client.get("/api/health").status_code,200)
- def test_auth(self): self.assertEqual(self.client.get("/api/worlds").status_code,401)
+ def test_health(self):
+  response=self.client.get("/api/health")
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response.headers.get("X-Frame-Options"),"DENY")
+  self.assertIn("Content-Security-Policy",response.headers)
+ def test_login_cookie_security(self):
+  client=self.app.app.test_client()
+  response=client.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"})
+  cookie=response.headers.get("Set-Cookie","")
+  self.assertEqual(response.status_code,200)
+  self.assertIn("HttpOnly",cookie)
+  self.assertIn("SameSite=Strict",cookie)
+  self.assertIn("blockpilot_session=",cookie)
+  self.assertEqual(self.client.get("/api/worlds").headers.get("Cache-Control"),"no-store")
+ def test_auth(self): self.assertEqual(self.app.app.test_client().get("/api/worlds").status_code,401)
+ def test_initial_setup_and_account_security(self):
+  self.assertTrue(self.initial_status["setup_required"])
+  self.assertEqual(self.setup_response.status_code,200)
+  stored=json.loads((Path(self.tmp.name)/"auth.json").read_text())
+  self.assertNotIn("password",stored)
+  self.assertNotEqual(stored["password_hash"],"correct-horse-battery")
+  self.assertEqual((Path(self.tmp.name)/"session.key").stat().st_size,64)
+  self.assertEqual((Path(self.tmp.name)/"session.key").stat().st_mode & 0o777,0o600)
+  self.assertEqual((Path(self.tmp.name)/"auth.json").stat().st_mode & 0o777,0o600)
+  self.assertFalse((Path(self.tmp.name)/"setup.key").exists())
+  self.assertEqual(self.setup_client.post("/api/auth/setup",json={"setup_code":self.setup_code,"username":"second","password":"another-long-password"}).status_code,409)
+ def test_invalid_setup_credentials(self):
+  from unittest.mock import patch
+  client=self.app.app.test_client()
+  with patch.object(self.app,"account",return_value=None), patch.object(self.app,"setup_code_valid",return_value=True), patch.object(self.app,"save_account") as save:
+   self.assertEqual(client.post("/api/auth/setup",json={"username":"x","password":"short"}).status_code,400)
+   self.assertEqual(client.post("/api/auth/setup",json={"username":"validuser","password":"short"}).status_code,400)
+   save.assert_not_called()
+ def test_setup_rejects_missing_or_wrong_code(self):
+  from unittest.mock import patch
+  client=self.app.app.test_client()
+  with patch.object(self.app,"account",return_value=None):
+   self.assertEqual(client.post("/api/auth/setup",json={"username":"validuser","password":"long-enough-password"}).status_code,403)
+   self.assertEqual(client.post("/api/auth/setup",json={"setup_code":"incorrect","username":"validuser","password":"long-enough-password"}).status_code,403)
+ def test_login_rejects_wrong_password(self):
+  client=self.app.app.test_client()
+  self.assertEqual(client.post("/api/auth/login",json={"username":"admin","password":"wrong-password"}).status_code,401)
+ def test_login_rate_limit(self):
+  client=self.app.app.test_client()
+  ip="198.51.100.7"
+  for _ in range(5):
+   self.assertEqual(client.post("/api/auth/login",json={"username":"admin","password":"wrong-password"},environ_base={"REMOTE_ADDR":ip}).status_code,401)
+  self.assertEqual(client.post("/api/auth/login",json={"username":"admin","password":"wrong-password"},environ_base={"REMOTE_ADDR":ip}).status_code,429)
+  self.app.LOGIN_ATTEMPTS.pop(ip,None)
+ def test_logout_revokes_session(self):
+  client=self.app.app.test_client()
+  login=client.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"}).json
+  response=client.post("/api/auth/logout",headers={"X-CSRF-Token":login["csrf"]})
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(client.get("/api/worlds").status_code,401)
+ def test_logout_revokes_other_active_sessions(self):
+  first=self.app.app.test_client(); second=self.app.app.test_client()
+  one=first.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"}).json
+  two=second.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"}).json
+  self.assertEqual(first.post("/api/auth/logout",headers={"X-CSRF-Token":one["csrf"]}).status_code,200)
+  self.assertEqual(second.get("/api/worlds").status_code,401)
+ def test_removed_account_invalidates_existing_session(self):
+  from unittest.mock import patch
+  with patch.object(self.app,"account",return_value=None):
+   response=self.client.get("/api/worlds")
+  self.assertEqual(response.status_code,401)
+ def test_csrf_required_for_changes(self):
+  client=self.app.app.test_client()
+  self.assertEqual(client.post("/api/worlds",json={"name":"No CSRF","port":25701,"bedrock_port":19132}).status_code,401)
+  login=client.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"}).json
+  response=client.post("/api/worlds",json={"name":"No CSRF","port":25701,"bedrock_port":19132})
+  self.assertEqual(response.status_code,403)
  def test_create_world(self):
   r=self.create("Test World",25671); self.assertEqual(r.status_code,201,r.json)
   self.assertFalse(r.json["world"]["eula_accepted"]); self.assertTrue((Path(self.tmp.name)/"worlds"/r.json["world"]["id"]/"server.properties").exists())

@@ -3,23 +3,119 @@
 import json,os,re,secrets,shutil,socket,subprocess,threading,time,signal
 from pathlib import Path
 import yaml
-from flask import Flask,request,jsonify,send_from_directory,send_file
-ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; CFGFILE=ROOT/"config.json"; WEB=Path(__file__).parent/"web"
-for p in (ROOT,WORLDS,JARS): p.mkdir(parents=True,exist_ok=True)
-if not CFGFILE.exists(): CFGFILE.write_text(json.dumps({"token":secrets.token_urlsafe(32)},indent=2))
-CFG=json.loads(CFGFILE.read_text()); app=Flask(__name__,static_folder=None); app.config["MAX_CONTENT_LENGTH"]=512*1024*1024
-LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
-NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+from flask import Flask,request,jsonify,send_from_directory,send_file,session
+ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; WEB=Path(__file__).parent/"web"
+for p in (ROOT,WORLDS,JARS): p.mkdir(parents=True,exist_ok=True); p.chmod(0o750)
+AUTHFILE=ROOT/"auth.json"; KEYFILE=ROOT/"session.key"; SETUPFILE=ROOT/"setup.key"
+def create_private_file(path,value):
+ try: fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0),0o600)
+ except FileExistsError: return
+ with os.fdopen(fd,"w") as f: f.write(value); f.flush(); os.fsync(f.fileno())
+create_private_file(KEYFILE,secrets.token_hex(32))
+KEYFILE.chmod(0o600)
+if not AUTHFILE.exists(): create_private_file(SETUPFILE,secrets.token_urlsafe(32))
+if SETUPFILE.exists(): SETUPFILE.chmod(0o600)
+if AUTHFILE.exists(): AUTHFILE.chmod(0o600)
+app=Flask(__name__,static_folder=None); app.secret_key=KEYFILE.read_text().strip()
+if len(app.secret_key)<64: raise RuntimeError("BlockPilot session key is invalid; preserve a 64-character session.key.")
+app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",SESSION_COOKIE_SECURE=os.environ.get("BLOCKPILOT_COOKIE_SECURE","0")=="1",PERMANENT_SESSION_LIFETIME=43200,SESSION_REFRESH_EACH_REQUEST=False,SESSION_COOKIE_NAME="blockpilot_session")
+LOCK=threading.RLock(); AUTH_LOCK=threading.Lock(); LOGIN_LOCK=threading.Lock(); LOGIN_ATTEMPTS={}; PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
+NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$"); USERNAME=re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+def account():
+ try: data=json.loads(AUTHFILE.read_text())
+ except FileNotFoundError: return None
+ if not isinstance(data,dict) or not isinstance(data.get("username"),str) or not isinstance(data.get("password_hash"),str):
+  raise RuntimeError("Administrator account file is invalid. Restore auth.json from backup or use the documented local recovery procedure.")
+ if not isinstance(data.get("session_version"),str) or len(data["session_version"])<32:
+  data["session_version"]=secrets.token_urlsafe(32)
+  save_account(data)
+ return data
+def session_valid(data):
+ return bool(data and session.get("username")==data.get("username") and secrets.compare_digest(session.get("session_version",""),data.get("session_version","")))
+def setup_code_valid(value):
+ try: expected=SETUPFILE.read_text().strip()
+ except FileNotFoundError: return False
+ return bool(expected and isinstance(value,str) and len(value)==len(expected) and secrets.compare_digest(value,expected))
+def save_account(data):
+ tmp=ROOT/(".auth-"+secrets.token_hex(8)+".tmp")
+ try:
+  create_private_file(tmp,json.dumps(data,indent=2))
+  os.replace(tmp,AUTHFILE)
+ finally: tmp.unlink(missing_ok=True)
+@app.after_request
+def security_headers(response):
+ response.headers["X-Content-Type-Options"]="nosniff"
+ response.headers["X-Frame-Options"]="DENY"
+ response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
+ response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=()"
+ response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+ if request.path.startswith("/api/"): response.headers["Cache-Control"]="no-store"
+ if app.config["SESSION_COOKIE_SECURE"]: response.headers["Strict-Transport-Security"]="max-age=31536000"
+ return response
 @app.before_request
 def auth():
- if request.path.startswith("/api/") and request.path!="/api/health":
-  if not secrets.compare_digest(request.headers.get("X-BlockPilot-Token",""),CFG["token"]): return jsonify(error="Unauthorized. Enter the installer access token."),401
+ if not request.path.startswith("/api/") or request.path in ("/api/health","/api/auth/status","/api/auth/setup","/api/auth/login"): return None
+ data=account()
+ if not session_valid(data):
+  session.clear()
+  return jsonify(error="Please sign in to continue."),401
+ if request.method in ("POST","PUT","PATCH","DELETE"):
+  supplied=request.headers.get("X-CSRF-Token","")
+  expected=session.get("csrf","")
+  if not expected or not secrets.compare_digest(supplied,expected): return jsonify(error="Security token expired. Please sign in again."),403
 @app.get("/")
 def index(): return send_from_directory(WEB,"index.html")
 @app.get("/<path:p>")
 def static(p): return send_from_directory(WEB,p)
 @app.get("/api/health")
-def health(): return jsonify(ok=True,version="0.2.0")
+def health(): return jsonify(ok=True,version="0.3.0")
+@app.get("/api/auth/status")
+def auth_status():
+ data=account()
+ if data is not None and session.get("username")!=data.get("username"): session.clear()
+ valid=session_valid(data)
+ if not valid: session.clear()
+ return jsonify(setup_required=data is None,authenticated=valid,username=session.get("username") if valid else None,csrf=session.get("csrf") if valid else None)
+@app.post("/api/auth/setup")
+def auth_setup():
+ with AUTH_LOCK:
+  if account() is not None: return jsonify(error="Administrator account already exists. Sign in instead."),409
+  d=request.get_json(silent=True)
+  d=d if isinstance(d,dict) else {}
+  if not setup_code_valid(d.get("setup_code")): return jsonify(error="Invalid one-time setup code."),403
+  username=str(d.get("username","")).strip(); password=d.get("password","")
+  if len(username)>32 or not USERNAME.fullmatch(username): return jsonify(error="Username must be 3–32 characters: letters, numbers, dot, underscore or hyphen."),400
+  if not isinstance(password,str) or len(password)<12 or len(password)>256: return jsonify(error="Password must be at least 12 characters."),400
+  from werkzeug.security import generate_password_hash
+  data={"username":username,"password_hash":generate_password_hash(password,method="scrypt"),"session_version":secrets.token_urlsafe(32)}
+  save_account(data)
+  SETUPFILE.unlink(missing_ok=True)
+  session.clear(); session.permanent=True; session["username"]=username; session["session_version"]=data["session_version"]; session["csrf"]=secrets.token_urlsafe(32)
+  return jsonify(ok=True,username=username,csrf=session["csrf"])
+@app.post("/api/auth/login")
+def auth_login():
+ ip=request.remote_addr or "unknown"; now=time.time()
+ d=request.get_json(silent=True); d=d if isinstance(d,dict) else {}; username=str(d.get("username","")).strip(); password=d.get("password","")
+ with LOGIN_LOCK:
+  if len(LOGIN_ATTEMPTS)>4096: LOGIN_ATTEMPTS.clear()
+  attempts=[t for t in LOGIN_ATTEMPTS.get(ip,[]) if now-t<900]
+  if len(attempts)>=5: return jsonify(error="Too many sign-in attempts. Try again in 15 minutes."),429
+  attempts.append(now); LOGIN_ATTEMPTS[ip]=attempts
+ data=account()
+ from werkzeug.security import check_password_hash
+ try: valid=bool(data and USERNAME.fullmatch(username) and isinstance(password,str) and len(password)<=256 and secrets.compare_digest(username,data.get("username","")) and check_password_hash(data.get("password_hash",""),password))
+ except (ValueError,TypeError): valid=False
+ if not valid: return jsonify(error="Incorrect username or password."),401
+ with LOGIN_LOCK: LOGIN_ATTEMPTS.pop(ip,None)
+ session.clear(); session.permanent=True; session["username"]=data["username"]; session["session_version"]=data["session_version"]; session["csrf"]=secrets.token_urlsafe(32)
+ return jsonify(ok=True,username=session["username"],csrf=session["csrf"])
+@app.post("/api/auth/logout")
+def auth_logout():
+ data=account()
+ if data:
+  data["session_version"]=secrets.token_urlsafe(32)
+  save_account(data)
+ session.clear(); return jsonify(ok=True)
 def folder(slug):
  if not SLUG.fullmatch(slug): raise ValueError()
  p=(WORLDS/slug).resolve()
