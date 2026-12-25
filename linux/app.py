@@ -213,6 +213,10 @@ def launch_bridge(slug):
  dest=p/"edugeyser"; dest.mkdir(exist_ok=True)
  shutil.copy2(JARS/"EduGeyser-Standalone.jar",dest/"EduGeyser-Standalone.jar")
  shutil.copy2(JARS/"key.pem",dest/"key.pem")
+ # Floodgate and EduGeyser must use the exact same key pair.
+ floodgate_dir=plugins/"floodgate"
+ floodgate_dir.mkdir(parents=True,exist_ok=True)
+ shutil.copy2(JARS/"key.pem",floodgate_dir/"key.pem")
  cfg=yaml.safe_load((JARS/"edugeyser-config.yml").read_text())
  cfg.setdefault("java",{})["address"]="127.0.0.1"; cfg["java"]["port"]=m["port"]
  cfg.setdefault("bedrock",{})["address"]="0.0.0.0"; cfg["bedrock"]["port"]=m["bedrock_port"]
@@ -323,6 +327,8 @@ def download(slug):
 def bridge_start(slug):
  try: p,m=meta(slug)
  except Exception: return jsonify(error="World not found."),404
+ if m.get("type")=="forge" or (p/"run.sh").is_file():
+  return jsonify(error="The Paper Standalone Education bridge cannot be attached to a Forge world. Forge requires the separate ViaProxy + EduGeyser-ViaProxy integration."),409
  if not alive(PAPER,slug): return jsonify(error="Start Paper first."),409
  try:
   with socket.create_connection(("127.0.0.1",m["port"]),timeout=1): pass
