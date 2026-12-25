@@ -26,6 +26,9 @@ This documents the current Linux preview API. It is not yet the versioned shared
 | POST | `/api/worlds/{id}/bridge/start` | Start EduGeyser after Paper is ready |
 | POST | `/api/worlds/{id}/command` | Send one Paper console command |
 | GET | `/api/worlds/{id}/logs` | Read recent Paper/EduGeyser log lines |
+| GET | `/api/worlds/{id}/players` | List players seen in Paper join/leave/list log events |
+| POST | `/api/worlds/{id}/players/refresh` | Ask Paper to refresh its player list |
+| POST | `/api/worlds/{id}/players/action` | Send a validated moderation/player action; destructive actions require explicit confirmation |
 | GET | `/api/worlds/{id}/plugins` | List installed plugin JARs |
 | POST | `/api/worlds/{id}/plugins` | Upload a validated Paper plugin JAR (max 100 MB) while stopped |
 | DELETE | `/api/worlds/{id}/plugins/{filename}` | Remove a plugin while stopped; JSON confirmation must equal the filename |
