@@ -36,7 +36,7 @@ World data is stored in /var/lib/blockpilot/worlds. Paper JAR, EduGeyser JAR, co
 
 ## Instance settings
 
-Open a world's control dialog and choose **Settings** to edit the server name, Java/Bedrock ports, game mode, difficulty, seed, player limit, view/simulation distance, PvP, flight, mob spawning and command blocks. Save is allowed only while Paper and EduGeyser are stopped; changes apply on the next start. BlockPilot validates ports against other managed worlds and preserves unknown `server.properties` keys. Paper stays bound to localhost and `online-mode=false` for the local Floodgate bridge.
+Open a world's control dialog and choose **Settings** to edit the server name, Java/Bedrock ports, game mode, difficulty, seed, player limit, Java minimum/maximum RAM, view/simulation distance, PvP, flight, mob spawning and command blocks. Host RAM is displayed, defaults are chosen from available physical memory, and BlockPilot prevents managed Java heap allocations from exceeding 90% of host RAM. Save is allowed only while Paper and EduGeyser are stopped; changes apply on the next start. BlockPilot validates ports against other managed worlds and preserves unknown `server.properties` keys. Paper stays bound to localhost and `online-mode=false` for the local Floodgate bridge.
 
 ## Player management
 
