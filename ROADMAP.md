@@ -9,7 +9,7 @@ This roadmap describes the gap between the current repository and the intended m
 - [ ] Persist instance metadata and recover process state safely.
 - [ ] Add consistent, verified backups and restore safeguards.
 - [ ] Validate plugin uploads, config edits and world import paths.
-- [ ] Add service bind-address setup with local-only default for new installs.
+- [x] Add service bind-address setup with local-only default for new installs.
 
 ## Milestone 2 — Complete single-host server management
 - [ ] Instance settings editor with unknown-key preservation.
