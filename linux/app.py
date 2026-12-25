@@ -328,7 +328,8 @@ def list_plugins(slug):
  try: p,m=meta(slug)
  except Exception: return jsonify(error="World not found."),404
  out=[]
- for f in (p/"plugins").glob("*.jar"):
+ for f in (p/"plugins").iterdir() if (p/"plugins").exists() else []:
+  if f.suffix.lower()!=".jar" or not f.is_file() or f.is_symlink(): continue
   try:
    st=f.stat(); out.append({"name":f.name,"size":st.st_size,"modified":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(st.st_mtime))})
   except OSError: continue
