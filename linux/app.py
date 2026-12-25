@@ -219,11 +219,14 @@ def stop(slug):
    except Exception:
     try: g.terminate()
     except Exception: pass
+   finally: clear_runtime(slug,"bridge",getattr(g,"pid",None))
   p=PAPER.get(slug)
   if not p or p.poll() is not None: return jsonify(ok=True,message="EduGeyser stopped; Paper was already stopped.")
   try:
    if p.stdin is not None: p.stdin.write("stop\n"); p.stdin.flush()
-   else: p.send_signal(signal.SIGINT)
+   else:
+    p.send_signal(signal.SIGINT); p.wait(timeout=30)
+    clear_runtime(slug,"paper",getattr(p,"pid",None))
   except Exception as e: return jsonify(error=str(e)),500
  return jsonify(ok=True,message="EduGeyser stopped; Paper graceful save/stop sent.")
 @app.post("/api/worlds/<slug>/command")
