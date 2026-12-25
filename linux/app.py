@@ -6,16 +6,23 @@ import yaml
 from flask import Flask,request,jsonify,send_from_directory,send_file,session
 ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; WEB=Path(__file__).parent/"web"
 for p in (ROOT,WORLDS,JARS): p.mkdir(parents=True,exist_ok=True)
-AUTHFILE=ROOT/"auth.json"; KEYFILE=ROOT/"session.key"
-if not KEYFILE.exists():
- KEYFILE.write_text(secrets.token_hex(32)); KEYFILE.chmod(0o600)
+AUTHFILE=ROOT/"auth.json"; KEYFILE=ROOT/"session.key"; SETUPFILE=ROOT/"setup.key"
+if not KEYFILE.exists(): KEYFILE.write_text(secrets.token_hex(32))
+KEYFILE.chmod(0o600)
+if not AUTHFILE.exists() and not SETUPFILE.exists(): SETUPFILE.write_text(secrets.token_urlsafe(32))
+if SETUPFILE.exists(): SETUPFILE.chmod(0o600)
 app=Flask(__name__,static_folder=None); app.secret_key=KEYFILE.read_text().strip()
+if len(app.secret_key)<64: raise RuntimeError("BlockPilot session key is invalid; preserve a 64-character session.key.")
 app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",SESSION_COOKIE_SECURE=os.environ.get("BLOCKPILOT_COOKIE_SECURE","0")=="1",PERMANENT_SESSION_LIFETIME=43200)
 LOCK=threading.RLock(); AUTH_LOCK=threading.Lock(); LOGIN_ATTEMPTS={}; PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
 NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$"); USERNAME=re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 def account():
  try: return json.loads(AUTHFILE.read_text())
- except (FileNotFoundError,ValueError): return None
+ except FileNotFoundError: return None
+def setup_code_valid(value):
+ try: expected=SETUPFILE.read_text().strip()
+ except FileNotFoundError: return False
+ return bool(expected and isinstance(value,str) and secrets.compare_digest(value,expected))
 def save_account(data):
  tmp=AUTHFILE.with_suffix(".tmp"); tmp.write_text(json.dumps(data,indent=2)); tmp.chmod(0o600); tmp.replace(AUTHFILE)
 @app.before_request
@@ -34,16 +41,21 @@ def static(p): return send_from_directory(WEB,p)
 def health(): return jsonify(ok=True,version="0.3.0")
 @app.get("/api/auth/status")
 def auth_status():
- return jsonify(setup_required=account() is None,authenticated=bool(session.get("username")),username=session.get("username"),csrf=session.get("csrf") if session.get("username") else None)
+ data=account()
+ if data is not None and session.get("username")!=data.get("username"): session.clear()
+ return jsonify(setup_required=data is None,authenticated=bool(data and session.get("username")==data.get("username")),username=session.get("username") if data and session.get("username")==data.get("username") else None,csrf=session.get("csrf") if data and session.get("username")==data.get("username") else None)
 @app.post("/api/auth/setup")
 def auth_setup():
  with AUTH_LOCK:
   if account() is not None: return jsonify(error="Administrator account already exists. Sign in instead."),409
-  d=request.get_json(silent=True) or {}; username=str(d.get("username","")).strip(); password=d.get("password","")
+  d=request.get_json(silent=True) or {}
+  if not setup_code_valid(d.get("setup_code")): return jsonify(error="Invalid one-time setup code."),403
+  username=str(d.get("username","")).strip(); password=d.get("password","")
   if not USERNAME.fullmatch(username): return jsonify(error="Username must be 3–32 characters: letters, numbers, dot, underscore or hyphen."),400
   if not isinstance(password,str) or len(password)<12 or len(password)>256: return jsonify(error="Password must be at least 12 characters."),400
   from werkzeug.security import generate_password_hash
   save_account({"username":username,"password_hash":generate_password_hash(password)})
+  SETUPFILE.unlink(missing_ok=True)
   session.clear(); session.permanent=True; session["username"]=username; session["csrf"]=secrets.token_urlsafe(32)
   return jsonify(ok=True,username=username,csrf=session["csrf"])
 @app.post("/api/auth/login")
