@@ -276,6 +276,41 @@ class Tests(unittest.TestCase):
  def test_download(self):
   w=self.create("Download Test",25676).json["world"]
   r=self.client.get(f"/api/worlds/{w['id']}/download",headers=self.h); self.assertEqual(r.status_code,200)
+ def test_paper_versions_endpoint(self):
+  from unittest.mock import patch
+  with patch.object(self.app,"paper_versions",return_value=["26.3","1.21.11"]):
+   r=self.client.get("/api/software/paper/versions",headers=self.h)
+  self.assertEqual(r.status_code,200)
+  self.assertEqual(r.json["versions"],["26.3","1.21.11"])
+ def test_paper_installer_rejects_invalid_version(self):
+  r=self.client.post("/api/software/paper/install",headers=self.h,json={"version":"../../etc/passwd"})
+  self.assertEqual(r.status_code,400)
+ def test_paper_installer_verifies_checksum_before_replace(self):
+  import hashlib
+  from unittest.mock import patch
+  payload=b"paper-jar-content"*70000
+  digest=hashlib.sha256(payload).hexdigest()
+  class Response:
+   status=200
+   def __enter__(self): return self
+   def __exit__(self,*args): return False
+   def read(self,size=-1):
+    nonlocal payload
+    if not payload: return b""
+    part,payload=payload[:size],payload[size:]
+    return part
+  target=self.app.JARS/"paper.jar"
+  target.write_bytes(b"old-paper")
+  builds=[{"id":321,"channel":"STABLE","downloads":{"server:default":{"url":"https://fill-data.papermc.io/test.jar","checksums":{"sha256":digest},"name":"paper-test.jar"}}}]
+  try:
+   with patch.object(self.app,"paper_versions",return_value=["1.21.11"]), patch.object(self.app,"paper_json",return_value=builds), patch.object(self.app.urllib.request,"urlopen",return_value=Response()):
+    r=self.client.post("/api/software/paper/install",headers=self.h,json={"version":"1.21.11"})
+   self.assertEqual(r.status_code,200,r.json)
+   self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(),digest)
+   self.assertTrue(list(self.app.JARS.glob("paper.jar.backup-*")))
+  finally:
+   target.unlink(missing_ok=True)
+   for backup in self.app.JARS.glob("paper.jar.backup-*"): backup.unlink(missing_ok=True)
 if __name__=="__main__": unittest.main()
 
 # Regression coverage includes explicit EULA endpoint persistence.
