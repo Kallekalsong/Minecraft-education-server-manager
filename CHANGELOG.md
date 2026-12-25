@@ -8,7 +8,7 @@
 - The Linux service now attempts graceful EduGeyser and Paper shutdown when it receives SIGTERM/SIGINT or exits normally.
 - Linux instance metadata now persists process IDs and kernel start times. After an unexpected BlockPilot restart, surviving processes are recovered only after PID, start-time and command-line identity checks. Recovered processes can be observed and stopped safely; interactive stdin cannot be reattached.
 - Added a Linux backup manager with offline instance snapshots, private-key exclusion, archive downloads, confirmed deletion and guarded restore. Restores validate archive paths and symlinks, preserve installed Floodgate keys and manager metadata, and create a safety snapshot before replacing instance files.
-- Added first-run administrator password setup, Werkzeug password hashing, 12-hour signed sessions, HttpOnly/SameSite cookies, CSRF checks, basic login throttling, logout and password change. The existing API token remains available as a separate bearer credential.
+- Added first-run administrator password setup (claimed using the installer token), Werkzeug password hashing, 12-hour signed sessions, HttpOnly/SameSite cookies, CSRF checks, basic login throttling, logout and password change. The existing API token remains available as a separate bearer credential.
 - Added architecture, development and roadmap documentation to describe the actual current implementation and remaining work.
 
 ## Existing preview
