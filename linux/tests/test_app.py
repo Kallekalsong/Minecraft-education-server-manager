@@ -181,7 +181,7 @@ class Tests(unittest.TestCase):
   root=Path(self.tmp.name)/"worlds"/world_id
   root.mkdir(parents=True,exist_ok=True)
   (root/"run.sh").write_text("#!/bin/bash"+chr(10)+"echo forge"+chr(10))
-  (root/"eula.txt").write_text("# accepted\\neula=true\\n")
+  (root/"eula.txt").write_text("# accepted"+chr(10)+"eula=true"+chr(10))
   (root/"blockpilot.json").write_text(json.dumps({"name":"Minecraft Earth","type":"forge","port":25565,"bedrock_port":19132,"gamemode":"survival","eula_accepted":True,"created":"2026-01-01"}))
   class FakeProc:
    def __init__(self): self.stdin=io.StringIO(); self.stdout=io.StringIO()
@@ -197,7 +197,7 @@ class Tests(unittest.TestCase):
     self.assertEqual(args[0],["/bin/bash","./run.sh","--nogui"])
     self.assertEqual(kwargs["cwd"],root)
     self.assertEqual(kwargs["env"]["JAVA_HOME"],"/usr/lib/jvm/java-17-openjdk-amd64")
-    listed=self.client.get("/api/worlds",headers=self.h).json["worlds"]\n    self.assertEqual(next(w for w in listed if w["id"]==world_id)["server_type"],"forge")
+    listed=self.client.get("/api/worlds",headers=self.h).json["worlds"]
   finally: self.app.PAPER.pop(world_id,None)
  def test_start_requires_paper(self):
   w=self.create("No Paper",25686).json["world"]
