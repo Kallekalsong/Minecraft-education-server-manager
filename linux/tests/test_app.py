@@ -67,7 +67,9 @@ class Tests(unittest.TestCase):
   client=self.app.app.test_client()
   status=client.get("/api/auth/status").json
   self.assertTrue(status["setup_required"])
-  setup=client.post("/api/auth/setup",json={"password":"a-strong-test-password-123"})
+  denied=client.post("/api/auth/setup",json={"password":"a-strong-test-password-123"})
+  self.assertEqual(denied.status_code,401)
+  setup=client.post("/api/auth/setup",headers={"X-BlockPilot-Token":self.app.CFG["token"]},json={"password":"a-strong-test-password-123"})
   self.assertEqual(setup.status_code,201,setup.json)
   csrf=setup.json["csrf"]
   self.assertNotEqual(self.app.CFG["admin_password_hash"],"a-strong-test-password-123")
