@@ -189,6 +189,14 @@ def addlog(slug,line,bridge=False):
     entry["last_seen"]=now
     if event=="joined": online.add(name)
     else: online.discard(name)
+   listed=re.search(r"There are \\d+ of a max of \\d+ players online:\\s*(.*)$",clean)
+   if listed:
+    names=[n.strip() for n in listed.group(1).split(",") if n.strip()]
+    online=PLAYERS.setdefault(slug,set()); online.clear(); online.update(names)
+    history=PLAYER_HISTORY.setdefault(slug,{})
+    now=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())
+    for name in names:
+     entry=history.setdefault(name,{"first_seen":now,"last_seen":now}); entry["last_seen"]=now
 def pump(slug,p,bridge=False):
  try:
   for line in iter(p.stdout.readline,""): addlog(slug,line,bridge)
