@@ -244,6 +244,8 @@ class Tests(unittest.TestCase):
     self.assertEqual(cfg["bedrock"]["address"],"0.0.0.0")
     self.assertEqual(cfg["bedrock"]["port"],w["bedrock_port"])
     self.assertEqual(cfg["auth-type"],"floodgate")
+    self.assertEqual((world/"plugins"/"floodgate"/"key.pem").read_bytes(),b"key")
+    self.assertEqual((world/"edugeyser"/"key.pem").read_bytes(),b"key")
     r=self.client.post(f"/api/worlds/{w['id']}/stop",headers=self.h)
     self.assertEqual(r.status_code,200,r.json)
     self.assertTrue(bridge.signals)
@@ -256,6 +258,17 @@ class Tests(unittest.TestCase):
   w=self.create("Bridge Offline",25688).json["world"]
   r=self.client.post(f"/api/worlds/{w['id']}/bridge/start",headers=self.h)
   self.assertEqual(r.status_code,409)
+ def test_bridge_start_rejects_forge_world(self):
+  world_id="forge-bridge-blocked"
+  root=Path(self.tmp.name)/"worlds"/world_id
+  root.mkdir(parents=True,exist_ok=True)
+  (root/"run.sh").write_text("#!/bin/bash\\n")
+  (root/"blockpilot.json").write_text(json.dumps({"name":"Forge bridge blocked","type":"forge","port":25790,"bedrock_port":19190}))
+  r=self.client.post(f"/api/worlds/{world_id}/bridge/start",headers=self.h)
+  self.assertEqual(r.status_code,409)
+  self.assertIn("Forge",r.json["error"])
+  import shutil
+  shutil.rmtree(root)
  def test_delete_confirmation(self):
   w=self.create("Delete Test",25675).json["world"]
   self.assertEqual(self.client.delete(f"/api/worlds/{w['id']}",headers=self.h,json={"confirm":"bad"}).status_code,400)
