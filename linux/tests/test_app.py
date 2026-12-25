@@ -25,8 +25,12 @@ class Tests(unittest.TestCase):
   self.assertEqual(self.setup_response.status_code,200)
   self.assertEqual(self.setup_client.post("/api/auth/setup",json={"username":"second","password":"another-long-password"}).status_code,409)
  def test_invalid_setup_credentials(self):
+  from unittest.mock import patch
   client=self.app.app.test_client()
-  self.assertEqual(client.post("/api/auth/setup",json={"username":"x","password":"short"}).status_code,409)
+  with patch.object(self.app,"account",return_value=None), patch.object(self.app,"save_account") as save:
+   self.assertEqual(client.post("/api/auth/setup",json={"username":"x","password":"short"}).status_code,400)
+   self.assertEqual(client.post("/api/auth/setup",json={"username":"validuser","password":"short"}).status_code,400)
+   save.assert_not_called()
  def test_login_rejects_wrong_password(self):
   client=self.app.app.test_client()
   self.assertEqual(client.post("/api/auth/login",json={"username":"admin","password":"wrong-password"}).status_code,401)
