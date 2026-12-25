@@ -159,6 +159,21 @@ class Tests(unittest.TestCase):
  def test_download(self):
   w=self.create("Download Test",25676).json["world"]
   r=self.client.get(f"/api/worlds/{w['id']}/download",headers=self.h); self.assertEqual(r.status_code,200)
+ def test_download_excludes_floodgate_private_keys(self):
+  import zipfile
+  w=self.create("Secret Export Test",25677).json["world"]
+  p=self.app.folder(w["id"])
+  (p/"plugins"/"floodgate").mkdir(parents=True)
+  (p/"plugins"/"floodgate"/"key.pem").write_text("PRIVATE-FLOODGATE-KEY")
+  (p/"edugeyser").mkdir()
+  (p/"edugeyser"/"key.pem").write_text("PRIVATE-BRIDGE-KEY")
+  (p/"level.dat").write_text("world-data")
+  r=self.client.get(f"/api/worlds/{w['id']}/download",headers=self.h)
+  self.assertEqual(r.status_code,200)
+  with zipfile.ZipFile(io.BytesIO(r.data)) as archive:
+   names=archive.namelist()
+   self.assertTrue(any(name.endswith("level.dat") for name in names))
+   self.assertFalse(any(name.lower().endswith("key.pem") for name in names))
 if __name__=="__main__": unittest.main()
 
 # Regression coverage includes explicit EULA endpoint persistence.
