@@ -149,6 +149,30 @@ class Tests(unittest.TestCase):
    self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"ban","player":"Steve","reason":"bad\\nreason"}).status_code,400)
    self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"gamemode","player":"Steve","gamemode":"invalid"}).status_code,400)
   finally: self.app.PAPER.pop(slug,None)
+ def test_player_tracking_and_safe_moderation_commands(self):
+  w=self.create("Player Actions",25697).json["world"]; slug=w["id"]
+  self.app.addlog(slug,"[Server thread/INFO]: +BedrockGuy joined the game")
+  players=self.client.get(f"/api/worlds/{slug}/players",headers=self.h)
+  self.assertEqual(players.status_code,200)
+  self.assertEqual(players.json["players"][0]["name"],"+BedrockGuy")
+  self.assertTrue(players.json["players"][0]["online"])
+  self.app.addlog(slug,"[Server thread/INFO]: There are 2 of a max of 20 players online: Steve, +BedrockGuy")
+  self.assertEqual(len(self.client.get(f"/api/worlds/{slug}/players",headers=self.h).json["players"]),2)
+  class Running:
+   def __init__(self): self.stdin=io.StringIO()
+   def poll(self): return None
+  fake=Running(); self.app.PAPER[slug]=fake
+  try:
+   endpoint=f"/api/worlds/{slug}/players/action"
+   r=self.client.post(endpoint,headers=self.h,json={"action":"whitelist_add","player":"+BedrockGuy"})
+   self.assertEqual(r.status_code,200,r.json); self.assertIn("whitelist add +BedrockGuy\\n",fake.stdin.getvalue())
+   self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"kill","player":"Steve"}).status_code,400)
+   r=self.client.post(endpoint,headers=self.h,json={"action":"kill","player":"Steve","confirm":"kill:Steve"})
+   self.assertEqual(r.status_code,200,r.json)
+   self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"op","player":"Steve\\nstop"}).status_code,400)
+   self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"ban","player":"Steve","reason":"bad\\nreason"}).status_code,400)
+   self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"gamemode","player":"Steve","gamemode":"invalid"}).status_code,400)
+  finally: self.app.PAPER.pop(slug,None)
  def test_command_validation(self):
   w=self.create("Command Test",25683).json["world"]
   self.assertEqual(self.client.post(f"/api/worlds/{w['id']}/command",headers=self.h,json={"command":""}).status_code,400)
