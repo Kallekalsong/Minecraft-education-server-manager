@@ -226,7 +226,7 @@ def create():
  diff=d.get("difficulty") if d.get("difficulty") in ("peaceful","easy","normal","hard") else "normal"
  seed=str(d.get("seed",""))[:64]
  total_memory,_=system_memory_mb()
- default_memory_max=min(2048,max(512,int(total_memory*.5))); default_memory_min=min(1024,default_memory_max)
+ default_memory_min,default_memory_max=default_java_memory()
  try: memory_min=int(d.get("memory_min_mb",default_memory_min)); memory_max=int(d.get("memory_max_mb",default_memory_max))
  except (TypeError,ValueError): return jsonify(error="Memory allocation must be a whole number of megabytes."),400
  if memory_min<512 or memory_max<memory_min or memory_max>min(32768,int(total_memory*.9)): return jsonify(error="Choose at least 512 MB minimum, a maximum no smaller than minimum, and stay below 90% of host RAM."),400
@@ -308,8 +308,8 @@ def start(slug):
    floodgate=p/"plugins"/"floodgate"; floodgate.mkdir(parents=True,exist_ok=True); shutil.copy2(JARS/"key.pem",floodgate/"key.pem")
   if not port_free(m["port"],host="127.0.0.1"): return jsonify(error=f"Java port {m['port']} is already in use."),409
   total_memory,_=system_memory_mb()
-  other_memory=sum(int(w.get("memory_max_mb",2048)) for w in worlds() if w["id"]!=slug and w["running"])
-  memory_min=int(m.get("memory_min_mb",1024)); memory_max=int(m.get("memory_max_mb",2048))
+  other_memory=sum(int(w.get("memory_max_mb",default_java_memory()[1])) for w in worlds() if w["id"]!=slug and w["running"])
+  default_min,default_max=default_java_memory(); memory_min=int(m.get("memory_min_mb",default_min)); memory_max=int(m.get("memory_max_mb",default_max))
   if other_memory+memory_max>int(total_memory*.9): return jsonify(error="Starting this world would allocate more than 90% of host RAM across running instances. Reduce another instance's memory allocation first."),409
   try: proc=subprocess.Popen([os.environ.get("BLOCKPILOT_JAVA","java"),f"-Xms{memory_min}M",f"-Xmx{memory_max}M","-jar",str(JARS/"paper.jar"),"--nogui"],cwd=p,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True)
   except FileNotFoundError: return jsonify(error="Java not found. Install a runtime compatible with your Paper build."),409
@@ -354,6 +354,11 @@ def system_memory_mb():
   return values.get("MemTotal",4096),values.get("MemAvailable",2048)
  except (OSError,ValueError,IndexError): return 4096,2048
 
+def default_java_memory():
+ total,_=system_memory_mb()
+ maximum=min(2048,max(512,int(total*.5)))
+ return min(1024,maximum),maximum
+
 def read_properties(path):
  out={}
  if not path.is_file(): return out
@@ -370,7 +375,7 @@ def get_settings(slug):
  props=read_properties(p/"server.properties")
  return jsonify(settings={
   "name":m.get("name",""),"port":m.get("port"),"bedrock_port":m.get("bedrock_port"),
-  "memory_min_mb":m.get("memory_min_mb",1024),"memory_max_mb":m.get("memory_max_mb",2048),
+  "memory_min_mb":m.get("memory_min_mb",default_java_memory()[0]),"memory_max_mb":m.get("memory_max_mb",default_java_memory()[1]),
   "total_memory_mb":system_memory_mb()[0],"available_memory_mb":system_memory_mb()[1],
   "gamemode":props.get("gamemode",m.get("gamemode","survival")),
   "difficulty":props.get("difficulty",m.get("difficulty","normal")),
@@ -394,8 +399,8 @@ def update_settings(slug):
  if not NAME.fullmatch(name): return jsonify(error="Server name must be 1–32 letters, numbers, spaces, _ or -."),400
  meta_updates["name"]=name
  try:
-  memory_min=int(d.get("memory_min_mb",m.get("memory_min_mb",1024)))
-  memory_max=int(d.get("memory_max_mb",m.get("memory_max_mb",2048)))
+  memory_min=int(d.get("memory_min_mb",m.get("memory_min_mb",default_java_memory()[0])))
+  memory_max=int(d.get("memory_max_mb",m.get("memory_max_mb",default_java_memory()[1])))
  except (TypeError,ValueError): return jsonify(error="Memory allocation must be a whole number of megabytes."),400
  total_memory,_=system_memory_mb()
  if memory_min<512 or memory_max<memory_min or memory_max>min(32768,int(total_memory*.9)): return jsonify(error="Choose at least 512 MB minimum, a maximum no smaller than minimum, and stay below 90% of host RAM."),400
