@@ -11,7 +11,7 @@ Hosted Ubuntu control panel for multiple Minecraft Education-compatible worlds u
    cd linux
    sudo bash install.sh
    ```
-4. Open `http://127.0.0.1:8765` on the Ubuntu host and enter the secret token printed by the installer. New installations bind to localhost only. To enable LAN/Tailscale access deliberately, edit `/var/lib/blockpilot/config.json`, set `"listen_host": "0.0.0.0"`, and restart with `sudo systemctl restart blockpilot`. Restrict access with your firewall to trusted devices; never port-forward the panel.
+4. Open `http://127.0.0.1:8765` on the Ubuntu host. On first visit, create an administrator password (minimum 12 characters); there is no default panel password. The installer also prints a separate API token for trusted automation clients. New installations bind to localhost only. To enable LAN/Tailscale access deliberately, edit `/var/lib/blockpilot/config.json`, set `"listen_host": "0.0.0.0"`, and restart with `sudo systemctl restart blockpilot`. Restrict access with your firewall to trusted devices; never port-forward the panel.
 
 The installer creates an unprivileged blockpilot service account, Python virtual environment and systemd service. Persistent data lives in /var/lib/blockpilot. It does not modify existing Docker services or firewall rules.
 
