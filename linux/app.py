@@ -77,8 +77,7 @@ def auth_setup():
   return jsonify(ok=True,username=username,csrf=session["csrf"])
 @app.post("/api/auth/login")
 def auth_login():
- ip=request.remote_addr or "unknown"; now=time.time(); attempts=[t for t in LOGIN_ATTEMPTS.get(ip,[]) if now-t<900]
- if len(attempts)>=5: return jsonify(error="Too many sign-in attempts. Try again in 15 minutes."),429
+ ip=request.remote_addr or "unknown"; now=time.time()
  d=request.get_json(silent=True); d=d if isinstance(d,dict) else {}; username=str(d.get("username","")).strip(); password=d.get("password","")
  with LOGIN_LOCK:
   if len(LOGIN_ATTEMPTS)>4096: LOGIN_ATTEMPTS.clear()
