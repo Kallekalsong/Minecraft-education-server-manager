@@ -18,7 +18,8 @@ This roadmap describes the gap between the current repository and the intended m
 - [ ] Instance settings editor with unknown-key preservation.
 - [x] Per-instance plugin inventory, confirmed removal and no-overwrite uploads.
 - [ ] Plugin replacement backups, enable/disable, load-error status and restart warnings.
-- [ ] Player roster and supported moderation actions.
+- [x] Basic roster from Paper join/leave/list events and validated kick/ban/whitelist/operator/heal/feed/game-mode/private-message actions.
+- [ ] Persistent player history, profiles, health/ping/location, richer actions and live event transport.
 - [ ] Real-time chat and console events (WebSocket/SSE).
 - [ ] World import/export and safe restore.
 - [ ] Resource usage and per-instance limits.
