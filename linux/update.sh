@@ -49,7 +49,7 @@ echo "== Backing up installed application =="
 sudo install -d -m 750 "$BACKUP_DIR"
 sudo tar -czf "$TMP_BACKUP" --exclude='./.venv' -C "$APP" .
 sudo install -o root -g root -m 600 "$TMP_BACKUP" "$BACKUP"
-rm -f "$TMP_BACKUP"
+sudo rm -f "$TMP_BACKUP"
 echo "Backup: $BACKUP"
 
 rollback() {
