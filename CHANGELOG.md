@@ -4,6 +4,8 @@
 
 - Prevented world ZIP exports from including `key.pem` files, including Floodgate/EduGeyser authentication keys.
 - Added a regression test asserting world data remains exportable while private keys are omitted.
+- New Linux installations now bind the web panel to localhost; enabling LAN/Tailscale access requires an explicit config change.
+- The Linux service now attempts graceful EduGeyser and Paper shutdown when it receives SIGTERM/SIGINT or exits normally.
 - Added architecture, development and roadmap documentation to describe the actual current implementation and remaining work.
 
 ## Existing preview
