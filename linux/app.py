@@ -21,7 +21,7 @@ if "session_key" not in CFG:
  CFG["session_key"]=secrets.token_hex(32)
  write_config_file()
 app=Flask(__name__,static_folder=None); app.secret_key=CFG["session_key"]
-app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
+app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",SESSION_COOKIE_SECURE=bool(CFG.get("secure_cookies",False)),PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
 LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; STARTING=set(); AUTH_FAILURES={}
 NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 @app.before_request
