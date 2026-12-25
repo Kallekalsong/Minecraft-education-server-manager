@@ -39,9 +39,9 @@ async function refresh(){try{let d=await api("/api/worlds");syncBackupWorlds(d.w
 async function start(w){if(!w.eula_accepted){pending=w;$("#agree").checked=false;$("#accept").disabled=true;$("#eula").classList.remove("hidden");return}try{let d=await api("/api/worlds/"+w.id+"/start",{method:"POST"});toast(d.message);open(w);refresh()}catch(e){toast(e.message)}}
 async function startBridge(w){try{let d=await api("/api/worlds/"+w.id+"/bridge/start",{method:"POST"});toast(d.message);refresh()}catch(e){toast(e.message)}}
 async function stop(w){try{let d=await api("/api/worlds/"+w.id+"/stop",{method:"POST"});toast(d.message);refresh()}catch(e){toast(e.message)}}
-function open(w){active=w;$("#title").textContent=w.name;$("#info").textContent="Port "+w.port+" · "+(w.running?"Running":"Stopped");$("#modal").classList.remove("hidden");$("#playerPanel").classList.add("hidden");$("#pluginPanel").classList.add("hidden");actions();logs();if(poll)clearInterval(poll);poll=setInterval(logs,1800)}
+function open(w){active=w;$("#title").textContent=w.name;$("#info").textContent="Port "+w.port+" · "+(w.running?"Running":"Stopped");$("#modal").classList.remove("hidden");$("#playerPanel").classList.add("hidden");$("#pluginPanel").classList.add("hidden");$("#instanceSettings").classList.add("hidden");actions();logs();if(poll)clearInterval(poll);poll=setInterval(logs,1800)}
 function close(){active=null;$("#modal").classList.add("hidden");if(poll)clearInterval(poll)}
-function actions(){let a=$("#actions");a.replaceChildren();let add=(t,fn,c="action")=>{let b=document.createElement("button");b.className=c;b.textContent=t;b.onclick=fn;a.append(b)};if(active.running||active.bridge_running)add("Stop safely",()=>stop(active),"action stop");else add("Start world",()=>start(active));if(active.running&&!active.bridge_running)add("Start Education bridge",()=>startBridge(active));add("Players",()=>loadPlayers(true),"action ghost");add("Install plugin",pluginPicker);add("Manage plugins",loadPlugins,"action ghost");add("Delete world",del,"action ghost")}
+function actions(){let a=$("#actions");a.replaceChildren();let add=(t,fn,c="action")=>{let b=document.createElement("button");b.className=c;b.textContent=t;b.onclick=fn;a.append(b)};if(active.running||active.bridge_running)add("Stop safely",()=>stop(active),"action stop");else add("Start world",()=>start(active));if(active.running&&!active.bridge_running)add("Start Education bridge",()=>startBridge(active));add("Settings",loadSettings,"action ghost");add("Players",()=>loadPlayers(true),"action ghost");add("Install plugin",pluginPicker);add("Manage plugins",loadPlugins,"action ghost");add("Delete world",del,"action ghost")}
 async function logs(){if(!active)return;try{let d=await api("/api/worlds/"+active.id+"/logs");let type=$("#logType").value;$("#console").textContent=(d[type]||[]).join("\n")||"No output yet.";$("#console").scrollTop=$("#console").scrollHeight;let w=(await api("/api/worlds")).worlds.find(x=>x.id===active.id);if(w){active=w;actions();$("#info").textContent="Java "+w.port+" · Education "+w.bedrock_port+" · "+(w.running?"Running":"Stopped");if(!$("#playerPanel").classList.contains("hidden")&&Date.now()-lastPlayerLoad>5000)loadPlayers(false)}}catch(e){toast(e.message)}}
 $("#close").onclick=close;$("#modal").onclick=e=>{if(e.target.id==="modal")close()};
 $("#cmdForm").onsubmit=async e=>{e.preventDefault();if(!active)return;let input=$("#cmd"),command=input.value.trim();if(!command)return;try{await api("/api/worlds/"+active.id+"/command",{method:"POST",body:JSON.stringify({command})});input.value=""}catch(err){toast(err.message)}};
@@ -117,6 +117,20 @@ async function loadPlugins(){
  }catch(e){let empty=document.createElement("div");empty.className="empty";empty.textContent=e.message;list.append(empty)}
 }
 $("#refreshPlugins").onclick=loadPlugins;
+async function loadSettings(){
+ if(!active)return;let panel=$("#instanceSettings"),form=$("#instanceSettingsForm");panel.classList.remove("hidden");
+ try{let d=await api("/api/worlds/"+active.id+"/settings");let values=d.settings;
+  Object.entries(values).forEach(([key,value])=>{let input=form.elements[key];if(!input)return;if(input.type==="checkbox")input.checked=!!value;else input.value=value??""});
+ }catch(e){toast(e.message)}
+}
+$("#instanceSettingsForm").onsubmit=async e=>{
+ e.preventDefault();if(!active)return;let form=e.target,body={};
+ ["name","gamemode","difficulty","seed"].forEach(k=>body[k]=form.elements[k].value);
+ ["port","bedrock_port","max_players","view_distance","simulation_distance"].forEach(k=>body[k]=Number(form.elements[k].value));
+ ["pvp","allow_flight","spawn_monsters","command_blocks"].forEach(k=>body[k]=form.elements[k].checked);
+ try{let d=await api("/api/worlds/"+active.id+"/settings",{method:"PUT",body:JSON.stringify(body)});toast(d.message);active.name=body.name;$("#title").textContent=body.name;refresh()}
+ catch(err){toast(err.message)}
+};
 async function loadPlayers(requestRefresh=false){
  if(!active)return;let panel=$("#playerPanel"),list=$("#playerList");panel.classList.remove("hidden");
  if(requestRefresh&&active.running){try{await api("/api/worlds/"+active.id+"/players/refresh",{method:"POST"})}catch(e){toast(e.message)}}
