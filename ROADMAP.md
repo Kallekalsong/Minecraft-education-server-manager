@@ -15,7 +15,7 @@ This roadmap describes the gap between the current repository and the intended m
 - [x] Add service bind-address setup with local-only default for new installs.
 
 ## Milestone 2 — Complete single-host server management
-- [ ] Instance settings editor with unknown-key preservation.
+- [x] Per-instance server.properties editor with validation and unknown-key preservation.
 - [x] Per-instance plugin inventory, confirmed removal and no-overwrite uploads.
 - [ ] Plugin replacement backups, enable/disable, load-error status and restart warnings.
 - [x] Basic roster from Paper join/leave/list events and validated kick/ban/whitelist/operator/heal/feed/game-mode/private-message actions.
