@@ -13,6 +13,24 @@ class Tests(unittest.TestCase):
  def test_health(self): self.assertEqual(self.client.get("/api/health").status_code,200)
  def test_new_install_binds_to_localhost_by_default(self):
   self.assertEqual(self.app.CFG["listen_host"],"127.0.0.1")
+ def test_runtime_pid_identity_and_persistence(self):
+  w=self.create("Recovery Test",25691).json["world"]
+  ticks=self.app.proc_start_ticks(os.getpid())
+  self.assertIsNotNone(ticks)
+  live=self.app.RecoveredProcess(os.getpid(),ticks,sys.executable)
+  self.assertIsNone(live.poll())
+  stale=self.app.RecoveredProcess(os.getpid(),ticks+1,sys.executable)
+  self.assertEqual(stale.poll(),0)
+  class CurrentProcess:
+   pid=os.getpid()
+  self.app.save_runtime(w["id"],"paper",CurrentProcess())
+  _,meta=self.app.meta(w["id"])
+  self.assertEqual(meta["paper_pid"],os.getpid())
+  self.assertEqual(meta["paper_start_ticks"],ticks)
+  self.app.clear_runtime(w["id"],"paper",os.getpid())
+  _,meta=self.app.meta(w["id"])
+  self.assertNotIn("paper_pid",meta)
+
  def test_service_shutdown_gracefully_stops_managed_children(self):
   class FakeProc:
    def __init__(self):
