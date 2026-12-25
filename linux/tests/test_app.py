@@ -5,13 +5,43 @@ class Tests(unittest.TestCase):
  def setUpClass(c):
   c.tmp=tempfile.TemporaryDirectory(); os.environ["BLOCKPILOT_HOME"]=c.tmp.name
   sys.path.insert(0,str(Path(__file__).resolve().parents[1])); import app
-  c.app=app; c.client=app.app.test_client(); c.h={"X-BlockPilot-Token":app.CFG["token"]}
+  c.app=app; setup_client=app.app.test_client()
+  c.initial_status=setup_client.get("/api/auth/status").json
+  c.setup_response=setup_client.post("/api/auth/setup",json={"username":"admin","password":"correct-horse-battery"})
+  c.setup_client=setup_client
  @classmethod
  def tearDownClass(c): c.tmp.cleanup()
+ def setUp(self):
+  self.client=self.app.app.test_client()
+  login=self.client.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"})
+  self.assertEqual(login.status_code,200,login.json)
+  self.h={"X-CSRF-Token":login.json["csrf"]}
  def create(self,name,port):
   return self.client.post("/api/worlds",headers=self.h,json={"name":name,"port":port,"bedrock_port":19132+(port-25671)})
  def test_health(self): self.assertEqual(self.client.get("/api/health").status_code,200)
- def test_auth(self): self.assertEqual(self.client.get("/api/worlds").status_code,401)
+ def test_auth(self): self.assertEqual(self.app.app.test_client().get("/api/worlds").status_code,401)
+ def test_initial_setup_and_account_security(self):
+  self.assertTrue(self.initial_status["setup_required"])
+  self.assertEqual(self.setup_response.status_code,200)
+  self.assertEqual(self.setup_client.post("/api/auth/setup",json={"username":"second","password":"another-long-password"}).status_code,409)
+ def test_invalid_setup_credentials(self):
+  client=self.app.app.test_client()
+  self.assertEqual(client.post("/api/auth/setup",json={"username":"x","password":"short"}).status_code,409)
+ def test_login_rejects_wrong_password(self):
+  client=self.app.app.test_client()
+  self.assertEqual(client.post("/api/auth/login",json={"username":"admin","password":"wrong-password"}).status_code,401)
+ def test_logout_revokes_session(self):
+  client=self.app.app.test_client()
+  login=client.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"}).json
+  response=client.post("/api/auth/logout",headers={"X-CSRF-Token":login["csrf"]})
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(client.get("/api/worlds").status_code,401)
+ def test_csrf_required_for_changes(self):
+  client=self.app.app.test_client()
+  self.assertEqual(client.post("/api/worlds",json={"name":"No CSRF","port":25701,"bedrock_port":19132}).status_code,401)
+  login=client.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"}).json
+  response=client.post("/api/worlds",json={"name":"No CSRF","port":25701,"bedrock_port":19132})
+  self.assertEqual(response.status_code,403)
  def test_create_world(self):
   r=self.create("Test World",25671); self.assertEqual(r.status_code,201,r.json)
   self.assertFalse(r.json["world"]["eula_accepted"]); self.assertTrue((Path(self.tmp.name)/"worlds"/r.json["world"]["id"]/"server.properties").exists())
