@@ -120,13 +120,14 @@ $("#refreshPlugins").onclick=loadPlugins;
 async function loadSettings(){
  if(!active)return;let panel=$("#instanceSettings"),form=$("#instanceSettingsForm");panel.classList.remove("hidden");
  try{let d=await api("/api/worlds/"+active.id+"/settings");let values=d.settings;
+  $("#memoryInfo").textContent="Host RAM: "+formatBytes(values.total_memory_mb*1024*1024)+" total · "+formatBytes(values.available_memory_mb*1024*1024)+" currently available.";
   Object.entries(values).forEach(([key,value])=>{let input=form.elements[key];if(!input)return;if(input.type==="checkbox")input.checked=!!value;else input.value=value??""});
  }catch(e){toast(e.message)}
 }
 $("#instanceSettingsForm").onsubmit=async e=>{
  e.preventDefault();if(!active)return;let form=e.target,body={};
  ["name","gamemode","difficulty","seed"].forEach(k=>body[k]=form.elements[k].value);
- ["port","bedrock_port","max_players","view_distance","simulation_distance"].forEach(k=>body[k]=Number(form.elements[k].value));
+ ["port","bedrock_port","max_players","memory_min_mb","memory_max_mb","view_distance","simulation_distance"].forEach(k=>body[k]=Number(form.elements[k].value));
  ["pvp","allow_flight","spawn_monsters","command_blocks"].forEach(k=>body[k]=form.elements[k].checked);
  try{let d=await api("/api/worlds/"+active.id+"/settings",{method:"PUT",body:JSON.stringify(body)});toast(d.message);active.name=body.name;$("#title").textContent=body.name;refresh()}
  catch(err){toast(err.message)}
