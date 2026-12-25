@@ -207,6 +207,38 @@ def download(slug):
    if not f.is_file() or f.name.lower()=="key.pem" or f.name.endswith(".upload"): continue
    z.write(f,f.relative_to(p.parent))
  b.seek(0); return send_file(b,mimetype="application/zip",as_attachment=True,download_name=slug+".zip")
+def shutdown_all():
+ """Gracefully stop managed child processes when BlockPilot itself exits."""
+ with LOCK:
+  for slug,proc in list(BRIDGE.items()):
+   if proc and proc.poll() is None:
+    try:
+     proc.send_signal(signal.SIGINT)
+     proc.wait(timeout=10)
+    except Exception:
+     try:
+      proc.terminate(); proc.wait(timeout=5)
+     except Exception:
+      try: proc.kill()
+      except Exception: pass
+   BRIDGE.pop(slug,None)
+  for slug,proc in list(PAPER.items()):
+   if proc and proc.poll() is None:
+    try:
+     proc.stdin.write("stop\\n"); proc.stdin.flush()
+     proc.wait(timeout=30)
+    except Exception:
+     try:
+      proc.terminate(); proc.wait(timeout=5)
+     except Exception:
+      try: proc.kill()
+      except Exception: pass
+   PAPER.pop(slug,None)
+
+def _handle_shutdown(signum,frame):
+ shutdown_all()
+ raise SystemExit(0)
+
 @app.post("/api/worlds/<slug>/bridge/start")
 def bridge_start(slug):
  try: p,m=meta(slug)
@@ -220,6 +252,11 @@ def bridge_start(slug):
  if not alive(BRIDGE,slug): return jsonify(error="EduGeyser could not start. Check the bridge console logs and uploaded config."),409
  return jsonify(ok=True,message="EduGeyser started.")
 if __name__=="__main__":
+ import atexit
+ atexit.register(shutdown_all)
+ signal.signal(signal.SIGTERM,_handle_shutdown)
+ signal.signal(signal.SIGINT,_handle_shutdown)
  bind_host=str(CFG.get("listen_host","0.0.0.0")).strip()
  if not bind_host: raise SystemExit("Invalid listen_host in config.json")
- app.run(host=bind_host,port=int(os.environ.get("BLOCKPILOT_PORT","8765")),threaded=True)
+ try: app.run(host=bind_host,port=int(os.environ.get("BLOCKPILOT_PORT","8765")),threaded=True)
+ finally: shutdown_all()
