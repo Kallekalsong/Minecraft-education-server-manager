@@ -200,9 +200,12 @@ def download(slug):
  except Exception: return jsonify(error="World not found."),404
  import io,zipfile
  b=io.BytesIO()
+ # Floodgate's key.pem is a private authentication secret, not world data.
+ # Never include it in a downloadable world archive.
  with zipfile.ZipFile(b,"w",zipfile.ZIP_DEFLATED) as z:
   for f in p.rglob("*"):
-   if f.is_file(): z.write(f,f.relative_to(p.parent))
+   if not f.is_file() or f.name.lower()=="key.pem" or f.name.endswith(".upload"): continue
+   z.write(f,f.relative_to(p.parent))
  b.seek(0); return send_file(b,mimetype="application/zip",as_attachment=True,download_name=slug+".zip")
 @app.post("/api/worlds/<slug>/bridge/start")
 def bridge_start(slug):
