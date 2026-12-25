@@ -25,7 +25,12 @@ def account():
  except FileNotFoundError: return None
  if not isinstance(data,dict) or not isinstance(data.get("username"),str) or not isinstance(data.get("password_hash"),str):
   raise RuntimeError("Administrator account file is invalid. Restore auth.json from backup or use the documented local recovery procedure.")
+ if not isinstance(data.get("session_version"),str) or len(data["session_version"])<32:
+  data["session_version"]=secrets.token_urlsafe(32)
+  save_account(data)
  return data
+def session_valid(data):
+ return bool(data and session.get("username")==data.get("username") and secrets.compare_digest(session.get("session_version",""),data.get("session_version","")))
 def setup_code_valid(value):
  try: expected=SETUPFILE.read_text().strip()
  except FileNotFoundError: return False
@@ -45,7 +50,7 @@ def security_headers(response):
 def auth():
  if not request.path.startswith("/api/") or request.path in ("/api/health","/api/auth/status","/api/auth/setup","/api/auth/login"): return None
  data=account()
- if not data or session.get("username")!=data.get("username"):
+ if not session_valid(data):
   session.clear()
   return jsonify(error="Please sign in to continue."),401
  if request.method in ("POST","PUT","PATCH","DELETE"):
@@ -62,7 +67,9 @@ def health(): return jsonify(ok=True,version="0.3.0")
 def auth_status():
  data=account()
  if data is not None and session.get("username")!=data.get("username"): session.clear()
- return jsonify(setup_required=data is None,authenticated=bool(data and session.get("username")==data.get("username")),username=session.get("username") if data and session.get("username")==data.get("username") else None,csrf=session.get("csrf") if data and session.get("username")==data.get("username") else None)
+ valid=session_valid(data)
+ if not valid: session.clear()
+ return jsonify(setup_required=data is None,authenticated=valid,username=session.get("username") if valid else None,csrf=session.get("csrf") if valid else None)
 @app.post("/api/auth/setup")
 def auth_setup():
  with AUTH_LOCK:
@@ -74,9 +81,10 @@ def auth_setup():
   if not USERNAME.fullmatch(username): return jsonify(error="Username must be 3–32 characters: letters, numbers, dot, underscore or hyphen."),400
   if not isinstance(password,str) or len(password)<12 or len(password)>256: return jsonify(error="Password must be at least 12 characters."),400
   from werkzeug.security import generate_password_hash
-  save_account({"username":username,"password_hash":generate_password_hash(password,method="scrypt")})
+  data={"username":username,"password_hash":generate_password_hash(password,method="scrypt"),"session_version":secrets.token_urlsafe(32)}
+  save_account(data)
   SETUPFILE.unlink(missing_ok=True)
-  session.clear(); session.permanent=True; session["username"]=username; session["csrf"]=secrets.token_urlsafe(32)
+  session.clear(); session.permanent=True; session["username"]=username; session["session_version"]=data["session_version"]; session["csrf"]=secrets.token_urlsafe(32)
   return jsonify(ok=True,username=username,csrf=session["csrf"])
 @app.post("/api/auth/login")
 def auth_login():
@@ -93,10 +101,14 @@ def auth_login():
  except (ValueError,TypeError): valid=False
  if not valid: return jsonify(error="Incorrect username or password."),401
  with LOGIN_LOCK: LOGIN_ATTEMPTS.pop(ip,None)
- session.clear(); session.permanent=True; session["username"]=data["username"]; session["csrf"]=secrets.token_urlsafe(32)
+ session.clear(); session.permanent=True; session["username"]=data["username"]; session["session_version"]=data["session_version"]; session["csrf"]=secrets.token_urlsafe(32)
  return jsonify(ok=True,username=session["username"],csrf=session["csrf"])
 @app.post("/api/auth/logout")
 def auth_logout():
+ data=account()
+ if data:
+  data["session_version"]=secrets.token_urlsafe(32)
+  save_account(data)
  session.clear(); return jsonify(ok=True)
 def folder(slug):
  if not SLUG.fullmatch(slug): raise ValueError()
