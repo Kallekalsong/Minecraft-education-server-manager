@@ -4,10 +4,8 @@ import json,os,re,secrets,shutil,socket,subprocess,threading,time,signal
 from pathlib import Path
 import yaml
 from flask import Flask,request,jsonify,send_from_directory,send_file,session
-ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; CFGFILE=ROOT/"config.json"; WEB=Path(__file__).parent/"web"
+ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; WEB=Path(__file__).parent/"web"
 for p in (ROOT,WORLDS,JARS): p.mkdir(parents=True,exist_ok=True)
-if not CFGFILE.exists(): CFGFILE.write_text(json.dumps({"token":secrets.token_urlsafe(32)},indent=2))
-CFG=json.loads(CFGFILE.read_text())
 AUTHFILE=ROOT/"auth.json"; KEYFILE=ROOT/"session.key"
 if not KEYFILE.exists():
  KEYFILE.write_text(secrets.token_hex(32)); KEYFILE.chmod(0o600)
