@@ -22,7 +22,7 @@ if "session_key" not in CFG:
  write_config_file()
 app=Flask(__name__,static_folder=None); app.secret_key=CFG["session_key"]
 app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",SESSION_COOKIE_SECURE=bool(CFG.get("secure_cookies",False)),PERMANENT_SESSION_LIFETIME=timedelta(hours=12))
-LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; STARTING=set(); AUTH_FAILURES={}
+LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; PLAYERS={}; PLAYER_HISTORY={}; STARTING=set(); AUTH_FAILURES={}
 NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$"); PLUGIN_FILE=re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,123}\.jar$",re.I)
 @app.before_request
 def auth():
@@ -180,7 +180,15 @@ def worlds():
 def addlog(slug,line,bridge=False):
  with LOCK:
   bucket=LOGS.setdefault(slug,{"paper":[],"bridge":[]})["bridge" if bridge else "paper"]
-  bucket.append(time.strftime("%H:%M:%S")+"  "+line.rstrip()); del bucket[:-500]
+  clean=line.rstrip(); bucket.append(time.strftime("%H:%M:%S")+"  "+clean); del bucket[:-500]
+  if not bridge:
+   match=re.search(r"(?:^|[\\s\\]])(\\+?[A-Za-z0-9_]{1,16}) (joined|left) the game(?:$|[.!])",clean)
+   if match:
+    name,event=match.groups(); online=PLAYERS.setdefault(slug,set()); history=PLAYER_HISTORY.setdefault(slug,{})
+    now=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()); entry=history.setdefault(name,{"first_seen":now,"last_seen":now})
+    entry["last_seen"]=now
+    if event=="joined": online.add(name)
+    else: online.discard(name)
 def pump(slug,p,bridge=False):
  try:
   for line in iter(p.stdout.readline,""): addlog(slug,line,bridge)
@@ -318,6 +326,67 @@ def command(slug):
  if not p or p.poll() is not None: return jsonify(error="Paper is not running."),409
  if p.stdin is None: return jsonify(error="This server survived a BlockPilot restart. Stop it gracefully and start it again to restore interactive console access."),409
  p.stdin.write(cmd+"\n"); p.stdin.flush(); return jsonify(ok=True)
+PLAYER_NAME=re.compile(r"^\\+?[A-Za-z0-9_]{1,16}$")
+
+@app.get("/api/worlds/<slug>/players")
+def list_players(slug):
+ try: meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ online=PLAYERS.get(slug,set()); history=PLAYER_HISTORY.get(slug,{})
+ out=[]
+ for name,details in history.items():
+  out.append({"name":name,"online":name in online,"first_seen":details.get("first_seen"),"last_seen":details.get("last_seen")})
+ return jsonify(players=sorted(out,key=lambda x:(not x["online"],x["name"].lower())),available=alive(PAPER,slug))
+
+@app.post("/api/worlds/<slug>/players/refresh")
+def refresh_players(slug):
+ try: meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ p=PAPER.get(slug)
+ if not p or p.poll() is not None: return jsonify(error="Paper is not running."),409
+ if p.stdin is None: return jsonify(error="Console access is unavailable after a BlockPilot restart. Restart this instance to refresh its player list."),409
+ p.stdin.write("list\\n"); p.stdin.flush()
+ return jsonify(ok=True,message="Player list refresh requested.")
+
+@app.post("/api/worlds/<slug>/players/action")
+def player_action(slug):
+ try: meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ p=PAPER.get(slug)
+ if not p or p.poll() is not None: return jsonify(error="Paper is not running."),409
+ if p.stdin is None: return jsonify(error="Console access is unavailable after a BlockPilot restart. Restart this instance before sending player actions."),409
+ d=request.get_json(silent=True) or {}; action=str(d.get("action","")); player=str(d.get("player",""))
+ if not PLAYER_NAME.fullmatch(player): return jsonify(error="Invalid player name. Use the exact Paper name, including a Floodgate + prefix if present."),400
+ reason=str(d.get("reason","BlockPilot action")).strip()
+ if not reason or len(reason)>120 or any(c in reason for c in "\\r\\n\\0"): return jsonify(error="Reason must be 1–120 characters on one line."),400
+ commands={
+  "kick":f"kick {player} {reason}",
+  "ban":f"ban {player} {reason}",
+  "unban":f"pardon {player}",
+  "whitelist_add":f"whitelist add {player}",
+  "whitelist_remove":f"whitelist remove {player}",
+  "op":f"op {player}",
+  "deop":f"deop {player}",
+  "heal":f"effect give {player} minecraft:instant_health 1 255 true",
+  "feed":f"effect give {player} minecraft:saturation 1 255 true",
+  "kill":f"kill {player}",
+  "clear_inventory":f"clear {player}"
+ }
+ if action=="gamemode":
+  mode=str(d.get("gamemode",""))
+  if mode not in ("survival","creative","adventure","spectator"): return jsonify(error="Invalid game mode."),400
+  commands[action]=f"gamemode {mode} {player}"
+ if action=="private_message":
+  message=str(d.get("message",""))
+  if not message or len(message)>200 or any(c in message for c in "\\r\\n\\0"): return jsonify(error="Message must be 1–200 characters on one line."),400
+  commands[action]=f"tell {player} {message}"
+ if action in ("kill","clear_inventory") and d.get("confirm")!=action+":"+player:
+  return jsonify(error=f"Confirmation required: {action}:{player}"),400
+ command=commands.get(action)
+ if not command: return jsonify(error="Unsupported player action."),400
+ p.stdin.write(command+"\\n"); p.stdin.flush()
+ return jsonify(ok=True,message="Command sent. Check the Paper console to verify the server accepted it.",command=command)
+
 @app.get("/api/worlds/<slug>/logs")
 def logs(slug):
  try: folder(slug)
