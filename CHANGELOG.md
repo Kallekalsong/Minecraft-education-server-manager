@@ -11,6 +11,7 @@
 - Added first-run administrator password setup (claimed using the installer token), Werkzeug password hashing, 12-hour signed sessions, HttpOnly/SameSite cookies, CSRF checks, basic login throttling, logout and password change. The existing API token remains available as a separate bearer credential.
 - Hardened Linux plugin uploads: enforce a 100 MB limit, validate JAR ZIP structure and Paper plugin descriptors, reject unsafe filenames and overwrites, and add per-world plugin inventory plus confirmed removal. The panel warns that plugins execute with server permissions.
 - Added a basic per-instance player roster from Paper join/leave/list output, Floodgate `+` name support, and validated player actions for kick/ban/pardon, whitelist, OP, heal/feed, game mode and private messages. Kill and inventory-clear actions require explicit confirmation; commands are never accepted as arbitrary player-supplied strings.
+- Added a per-instance settings editor for ports, game mode, difficulty, seed, player limits, view/simulation distance, PvP, flight, mob spawning and command blocks. It validates values, prevents managed port collisions, requires the instance to be stopped and preserves unknown server.properties entries.
 - Added architecture, development and roadmap documentation to describe the actual current implementation and remaining work.
 
 ## Existing preview
