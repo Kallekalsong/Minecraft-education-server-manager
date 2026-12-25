@@ -105,7 +105,7 @@ def pump(slug,p,bridge=False):
   for line in iter(p.stdout.readline,""): addlog(slug,line,bridge)
  finally:
   addlog(slug,"Process exited.",bridge)
-  clear_runtime(slug,"bridge" if bridge else "paper",p.pid)
+  clear_runtime(slug,"bridge" if bridge else "paper",getattr(p,"pid",None))
 def port_free(port,udp=False,host="127.0.0.1"):
  with socket.socket(socket.AF_INET,socket.SOCK_DGRAM if udp else socket.SOCK_STREAM) as s:
   try: s.bind((host,int(port))); return True
