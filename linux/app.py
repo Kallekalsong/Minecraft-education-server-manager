@@ -6,7 +6,7 @@ import yaml
 from flask import Flask,request,jsonify,send_from_directory,send_file
 ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; CFGFILE=ROOT/"config.json"; WEB=Path(__file__).parent/"web"
 for p in (ROOT,WORLDS,JARS): p.mkdir(parents=True,exist_ok=True)
-if not CFGFILE.exists(): CFGFILE.write_text(json.dumps({"token":secrets.token_urlsafe(32)},indent=2))
+if not CFGFILE.exists(): CFGFILE.write_text(json.dumps({"token":secrets.token_urlsafe(32),"listen_host":"127.0.0.1"},indent=2))
 CFG=json.loads(CFGFILE.read_text()); app=Flask(__name__,static_folder=None); app.config["MAX_CONTENT_LENGTH"]=512*1024*1024
 LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
 NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -219,4 +219,7 @@ def bridge_start(slug):
  launch_bridge(slug)
  if not alive(BRIDGE,slug): return jsonify(error="EduGeyser could not start. Check the bridge console logs and uploaded config."),409
  return jsonify(ok=True,message="EduGeyser started.")
-if __name__=="__main__": app.run(host="0.0.0.0",port=int(os.environ.get("BLOCKPILOT_PORT","8765")),threaded=True)
+if __name__=="__main__":
+ bind_host=str(CFG.get("listen_host","0.0.0.0")).strip()
+ if not bind_host: raise SystemExit("Invalid listen_host in config.json")
+ app.run(host=bind_host,port=int(os.environ.get("BLOCKPILOT_PORT","8765")),threaded=True)
