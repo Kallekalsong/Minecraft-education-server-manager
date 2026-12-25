@@ -6,7 +6,8 @@ This roadmap describes the gap between the current repository and the intended m
 - [x] Exclude Floodgate private keys from world ZIP exports.
 - [x] Add a regression test for secret-free exports.
 - [x] Graceful process shutdown when the service stops.
-- [ ] Persist instance metadata and recover process state safely.
+- [x] Persist process identity and recover surviving Linux Minecraft processes safely.
+- [ ] Reconnect interactive console and persistent log streams after BlockPilot restarts.
 - [ ] Add consistent, verified backups and restore safeguards.
 - [ ] Validate plugin uploads, config edits and world import paths.
 - [x] Add service bind-address setup with local-only default for new installs.
