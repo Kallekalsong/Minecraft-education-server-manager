@@ -44,7 +44,10 @@ def security_headers(response):
 @app.before_request
 def auth():
  if not request.path.startswith("/api/") or request.path in ("/api/health","/api/auth/status","/api/auth/setup","/api/auth/login"): return None
- if not session.get("username"): return jsonify(error="Please sign in to continue."),401
+ data=account()
+ if not data or session.get("username")!=data.get("username"):
+  session.clear()
+  return jsonify(error="Please sign in to continue."),401
  if request.method in ("POST","PUT","PATCH","DELETE"):
   supplied=request.headers.get("X-CSRF-Token","")
   expected=session.get("csrf","")
