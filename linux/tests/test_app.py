@@ -63,6 +63,32 @@ class Tests(unittest.TestCase):
   self.assertNotIn("shutdown-test",self.app.PAPER)
   self.assertNotIn("shutdown-test",self.app.BRIDGE)
  def test_auth(self): self.assertEqual(self.client.get("/api/worlds").status_code,401)
+ def test_password_setup_login_logout_password_change_and_csrf(self):
+  client=self.app.app.test_client()
+  status=client.get("/api/auth/status").json
+  self.assertTrue(status["setup_required"])
+  setup=client.post("/api/auth/setup",json={"password":"a-strong-test-password-123"})
+  self.assertEqual(setup.status_code,201,setup.json)
+  csrf=setup.json["csrf"]
+  self.assertNotEqual(self.app.CFG["admin_password_hash"],"a-strong-test-password-123")
+  self.assertEqual(client.get("/api/worlds").status_code,200)
+  blocked=client.post("/api/worlds",json={"name":"CSRF Blocked","port":25701,"bedrock_port":19201})
+  self.assertEqual(blocked.status_code,403)
+  allowed=client.post("/api/worlds",headers={"X-CSRF-Token":csrf},json={"name":"CSRF Allowed","port":25702,"bedrock_port":19202})
+  self.assertEqual(allowed.status_code,201,allowed.json)
+  logout=client.post("/api/auth/logout",headers={"X-CSRF-Token":csrf})
+  self.assertEqual(logout.status_code,200)
+  self.assertEqual(client.get("/api/worlds").status_code,401)
+  bad=client.post("/api/auth/login",json={"password":"wrong-password"})
+  self.assertEqual(bad.status_code,401)
+  login=client.post("/api/auth/login",json={"password":"a-strong-test-password-123"})
+  self.assertEqual(login.status_code,200,login.json)
+  csrf=login.json["csrf"]
+  changed=client.post("/api/auth/password",headers={"X-CSRF-Token":csrf},json={"current_password":"a-strong-test-password-123","new_password":"another-strong-password-456"})
+  self.assertEqual(changed.status_code,200,changed.json)
+  client.post("/api/auth/logout",headers={"X-CSRF-Token":changed.json["csrf"]})
+  login=client.post("/api/auth/login",json={"password":"another-strong-password-456"})
+  self.assertEqual(login.status_code,200,login.json)
  def test_create_world(self):
   r=self.create("Test World",25671); self.assertEqual(r.status_code,201,r.json)
   self.assertFalse(r.json["world"]["eula_accepted"]); self.assertTrue((Path(self.tmp.name)/"worlds"/r.json["world"]["id"]/"server.properties").exists())
