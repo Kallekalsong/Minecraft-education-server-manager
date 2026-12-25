@@ -31,6 +31,61 @@ def meta(slug):
  return p,json.loads(f.read_text())
 def alive(pool,slug):
  p=pool.get(slug); return bool(p and p.poll() is None)
+
+def proc_start_ticks(pid):
+ try:
+  raw=Path(f"/proc/{int(pid)}/stat").read_text()
+  return int(raw[raw.rfind(")")+2:].split()[19])
+ except (OSError,ValueError,IndexError): return None
+
+class RecoveredProcess:
+ """Signal-only handle for a child surviving a BlockPilot restart."""
+ def __init__(self,pid,start_ticks,expected):
+  self.pid=int(pid); self.start_ticks=int(start_ticks); self.expected=expected; self.stdin=None
+ def poll(self):
+  if proc_start_ticks(self.pid)!=self.start_ticks: return 0
+  try:
+   cmd=Path(f"/proc/{self.pid}/cmdline").read_bytes().replace(bytes([0]),b" ").decode(errors="replace")
+   if self.expected not in cmd: return 0
+   os.kill(self.pid,0); return None
+  except (OSError,ValueError): return 0
+ def send_signal(self,sig):
+  if self.poll() is None: os.kill(self.pid,sig)
+ def wait(self,timeout=None):
+  end=None if timeout is None else time.monotonic()+timeout
+  while self.poll() is None:
+   if end is not None and time.monotonic()>=end: raise subprocess.TimeoutExpired("recovered-process",timeout)
+   time.sleep(.1)
+  return 0
+ def terminate(self): self.send_signal(signal.SIGTERM)
+ def kill(self): self.send_signal(signal.SIGKILL)
+
+def save_runtime(slug,kind,proc):
+ try: p,m=meta(slug)
+ except Exception: return
+ m[kind+"_pid"]=proc.pid; m[kind+"_start_ticks"]=proc_start_ticks(proc.pid)
+ tmp=p/"blockpilot.json.tmp"; tmp.write_text(json.dumps(m,indent=2)); tmp.replace(p/"blockpilot.json")
+
+def clear_runtime(slug,kind,pid=None):
+ try: p,m=meta(slug)
+ except Exception: return
+ if pid is not None and m.get(kind+"_pid")!=pid: return
+ m.pop(kind+"_pid",None); m.pop(kind+"_start_ticks",None)
+ tmp=p/"blockpilot.json.tmp"; tmp.write_text(json.dumps(m,indent=2)); tmp.replace(p/"blockpilot.json")
+
+def recover_processes():
+ if not Path("/proc").is_dir(): return
+ for f in WORLDS.glob("*/blockpilot.json"):
+  slug=f.parent.name
+  try: p,m=meta(slug)
+  except Exception: continue
+  for kind,pool,expected in (("paper",PAPER,str(JARS/"paper.jar")),("bridge",BRIDGE,str(p/"edugeyser"/"EduGeyser-Standalone.jar"))):
+   pid=m.get(kind+"_pid"); ticks=m.get(kind+"_start_ticks")
+   if not isinstance(pid,int) or not isinstance(ticks,int): continue
+   handle=RecoveredProcess(pid,ticks,expected)
+   if handle.poll() is None:
+    pool[slug]=handle; addlog(slug,f"Recovered running {kind} process (PID {pid}) after BlockPilot restart.",kind=="bridge")
+   else: clear_runtime(slug,kind,pid)
 def worlds():
  out=[]
  for f in WORLDS.glob("*/blockpilot.json"):
@@ -46,7 +101,9 @@ def addlog(slug,line,bridge=False):
 def pump(slug,p,bridge=False):
  try:
   for line in iter(p.stdout.readline,""): addlog(slug,line,bridge)
- finally: addlog(slug,"Process exited.",bridge)
+ finally:
+  addlog(slug,"Process exited.",bridge)
+  clear_runtime(slug,"bridge" if bridge else "paper",p.pid)
 def port_free(port,udp=False,host="127.0.0.1"):
  with socket.socket(socket.AF_INET,socket.SOCK_DGRAM if udp else socket.SOCK_STREAM) as s:
   try: s.bind((host,int(port))); return True
@@ -124,7 +181,7 @@ def launch_bridge(slug):
  try:
   proc=subprocess.Popen([os.environ.get("BLOCKPILOT_JAVA","java"),"-jar",str(dest/"EduGeyser-Standalone.jar")],cwd=dest,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True)
  except Exception as e: addlog(slug,f"Could not launch EduGeyser: {e}",True); return
- BRIDGE[slug]=proc; threading.Thread(target=pump,args=(slug,proc,True),daemon=True).start(); addlog(slug,"EduGeyser bridge launched.",True)
+ BRIDGE[slug]=proc; save_runtime(slug,"bridge",proc); threading.Thread(target=pump,args=(slug,proc,True),daemon=True).start(); addlog(slug,"EduGeyser bridge launched.",True)
 def wait_then_bridge(slug,port):
  deadline=time.monotonic()+90
  while time.monotonic()<deadline:
@@ -149,7 +206,7 @@ def start(slug):
   try: proc=subprocess.Popen([os.environ.get("BLOCKPILOT_JAVA","java"),"-Xms1G","-Xmx2G","-jar",str(JARS/"paper.jar"),"--nogui"],cwd=p,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True)
   except FileNotFoundError: return jsonify(error="Java not found. Install a runtime compatible with your Paper build."),409
   except OSError as e: return jsonify(error=str(e)),500
-  PAPER[slug]=proc; threading.Thread(target=pump,args=(slug,proc),daemon=True).start(); threading.Thread(target=wait_then_bridge,args=(slug,m["port"]),daemon=True).start()
+  PAPER[slug]=proc; save_runtime(slug,"paper",proc); threading.Thread(target=pump,args=(slug,proc),daemon=True).start(); threading.Thread(target=wait_then_bridge,args=(slug,m["port"]),daemon=True).start()
  return jsonify(ok=True,message="Paper starting. EduGeyser will start automatically when Paper is ready and bridge files are installed.")
 @app.post("/api/worlds/<slug>/stop")
 def stop(slug):
@@ -162,7 +219,9 @@ def stop(slug):
     except Exception: pass
   p=PAPER.get(slug)
   if not p or p.poll() is not None: return jsonify(ok=True,message="EduGeyser stopped; Paper was already stopped.")
-  try: p.stdin.write("stop\n"); p.stdin.flush()
+  try:
+   if p.stdin is not None: p.stdin.write("stop\n"); p.stdin.flush()
+   else: p.send_signal(signal.SIGINT)
   except Exception as e: return jsonify(error=str(e)),500
  return jsonify(ok=True,message="EduGeyser stopped; Paper graceful save/stop sent.")
 @app.post("/api/worlds/<slug>/command")
@@ -171,6 +230,7 @@ def command(slug):
  if not cmd or len(cmd)>300 or any(c in cmd for c in "\r\n\0"): return jsonify(error="Enter one command (max 300 characters)."),400
  p=PAPER.get(slug)
  if not p or p.poll() is not None: return jsonify(error="Paper is not running."),409
+ if p.stdin is None: return jsonify(error="This server survived a BlockPilot restart. Stop it gracefully and start it again to restore interactive console access."),409
  p.stdin.write(cmd+"\n"); p.stdin.flush(); return jsonify(ok=True)
 @app.get("/api/worlds/<slug>/logs")
 def logs(slug):
@@ -225,7 +285,8 @@ def shutdown_all():
   for slug,proc in list(PAPER.items()):
    if proc and proc.poll() is None:
     try:
-     proc.stdin.write("stop\n"); proc.stdin.flush()
+     if proc.stdin is not None: proc.stdin.write("stop\n"); proc.stdin.flush()
+     else: proc.send_signal(signal.SIGINT)
      proc.wait(timeout=30)
     except Exception:
      try:
@@ -251,6 +312,8 @@ def bridge_start(slug):
  launch_bridge(slug)
  if not alive(BRIDGE,slug): return jsonify(error="EduGeyser could not start. Check the bridge console logs and uploaded config."),409
  return jsonify(ok=True,message="EduGeyser started.")
+recover_processes()
+
 if __name__=="__main__":
  import atexit
  atexit.register(shutdown_all)
