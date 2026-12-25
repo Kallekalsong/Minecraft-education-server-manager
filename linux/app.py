@@ -17,7 +17,7 @@ if not AUTHFILE.exists(): create_private_file(SETUPFILE,secrets.token_urlsafe(32
 if SETUPFILE.exists(): SETUPFILE.chmod(0o600)
 app=Flask(__name__,static_folder=None); app.secret_key=KEYFILE.read_text().strip()
 if len(app.secret_key)<64: raise RuntimeError("BlockPilot session key is invalid; preserve a 64-character session.key.")
-app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",SESSION_COOKIE_SECURE=os.environ.get("BLOCKPILOT_COOKIE_SECURE","0")=="1",PERMANENT_SESSION_LIFETIME=43200)
+app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",SESSION_COOKIE_SECURE=os.environ.get("BLOCKPILOT_COOKIE_SECURE","0")=="1",PERMANENT_SESSION_LIFETIME=43200,SESSION_REFRESH_EACH_REQUEST=False,SESSION_COOKIE_NAME="blockpilot_session")
 LOCK=threading.RLock(); AUTH_LOCK=threading.Lock(); LOGIN_LOCK=threading.Lock(); LOGIN_ATTEMPTS={}; PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
 NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$"); USERNAME=re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 def account():
@@ -34,7 +34,7 @@ def session_valid(data):
 def setup_code_valid(value):
  try: expected=SETUPFILE.read_text().strip()
  except FileNotFoundError: return False
- return bool(expected and isinstance(value,str) and secrets.compare_digest(value,expected))
+ return bool(expected and isinstance(value,str) and len(value)==len(expected) and secrets.compare_digest(value,expected))
 def save_account(data):
  tmp=AUTHFILE.with_suffix(".tmp"); tmp.write_text(json.dumps(data,indent=2)); tmp.chmod(0o600); tmp.replace(AUTHFILE)
 @app.after_request
@@ -78,7 +78,7 @@ def auth_setup():
   d=d if isinstance(d,dict) else {}
   if not setup_code_valid(d.get("setup_code")): return jsonify(error="Invalid one-time setup code."),403
   username=str(d.get("username","")).strip(); password=d.get("password","")
-  if not USERNAME.fullmatch(username): return jsonify(error="Username must be 3–32 characters: letters, numbers, dot, underscore or hyphen."),400
+  if len(username)>32 or not USERNAME.fullmatch(username): return jsonify(error="Username must be 3–32 characters: letters, numbers, dot, underscore or hyphen."),400
   if not isinstance(password,str) or len(password)<12 or len(password)>256: return jsonify(error="Password must be at least 12 characters."),400
   from werkzeug.security import generate_password_hash
   data={"username":username,"password_hash":generate_password_hash(password,method="scrypt"),"session_version":secrets.token_urlsafe(32)}
@@ -97,7 +97,7 @@ def auth_login():
   attempts.append(now); LOGIN_ATTEMPTS[ip]=attempts
  data=account()
  from werkzeug.security import check_password_hash
- try: valid=bool(data and secrets.compare_digest(username,data.get("username","")) and isinstance(password,str) and check_password_hash(data.get("password_hash",""),password))
+ try: valid=bool(data and USERNAME.fullmatch(username) and isinstance(password,str) and len(password)<=256 and secrets.compare_digest(username,data.get("username","")) and check_password_hash(data.get("password_hash",""),password))
  except (ValueError,TypeError): valid=False
  if not valid: return jsonify(error="Incorrect username or password."),401
  with LOGIN_LOCK: LOGIN_ATTEMPTS.pop(ip,None)
