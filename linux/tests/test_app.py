@@ -17,10 +17,6 @@ class Tests(unittest.TestCase):
   w=self.create("Recovery Test",25691).json["world"]
   ticks=self.app.proc_start_ticks(os.getpid())
   self.assertIsNotNone(ticks)
-  live=self.app.RecoveredProcess(os.getpid(),ticks,sys.executable)
-  self.assertIsNone(live.poll())
-  stale=self.app.RecoveredProcess(os.getpid(),ticks+1,sys.executable)
-  self.assertEqual(stale.poll(),0)
   class CurrentProcess:
    pid=os.getpid()
   self.app.save_runtime(w["id"],"paper",CurrentProcess())
@@ -28,9 +24,27 @@ class Tests(unittest.TestCase):
   self.assertEqual(meta["paper_pid"],os.getpid())
   self.assertEqual(meta["paper_start_ticks"],ticks)
   self.app.clear_runtime(w["id"],"paper",os.getpid())
-  _,meta=self.app.meta(w["id"])
-  self.assertNotIn("paper_pid",meta)
-
+  expected=str(self.app.JARS/"paper.jar")
+  child=self.app.subprocess.Popen([sys.executable,"-c","import time; time.sleep(60)",expected])
+  try:
+   child_ticks=self.app.proc_start_ticks(child.pid)
+   self.assertIsNotNone(child_ticks)
+   _,meta=self.app.meta(w["id"])
+   meta["paper_pid"]=child.pid; meta["paper_start_ticks"]=child_ticks
+   (self.app.folder(w["id"])/"blockpilot.json").write_text(__import__("json").dumps(meta))
+   self.app.recover_processes()
+   recovered=self.app.PAPER[w["id"]]
+   self.assertIsInstance(recovered,self.app.RecoveredProcess)
+   self.assertIsNone(recovered.poll())
+   command=self.client.post(f"/api/worlds/{w['id']}/command",headers=self.h,json={"command":"list"})
+   self.assertEqual(command.status_code,409)
+   stopped=self.client.post(f"/api/worlds/{w['id']}/stop",headers=self.h)
+   self.assertEqual(stopped.status_code,200,stopped.json)
+   self.assertEqual(recovered.poll(),0)
+   self.assertNotIn("paper_pid",self.app.meta(w["id"])[1])
+  finally:
+   if child.poll() is None: child.terminate(); child.wait(timeout=5)
+   self.app.PAPER.pop(w["id"],None)
  def test_service_shutdown_gracefully_stops_managed_children(self):
   class FakeProc:
    def __init__(self):
