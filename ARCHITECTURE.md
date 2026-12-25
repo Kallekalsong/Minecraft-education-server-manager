@@ -28,6 +28,10 @@ Current implementation uses Flask routes and in-memory `PAPER`, `BRIDGE` and `LO
 - New Linux installations bind the panel to `127.0.0.1`; remote access requires an explicit `listen_host` change. Existing configs without this key retain the previous `0.0.0.0` behavior for compatibility.
 - The current token-based API is a trusted-network preview, not a hardened public internet service. Do not port-forward it.
 
+## Instance settings
+
+The Linux settings API edits a fixed allowlist of Paper `server.properties` keys while preserving comments and unknown keys. It is only writable while Paper and EduGeyser are stopped. Java/Bedrock ports are checked against other managed instances; the Paper bind address and `online-mode=false` remain fixed for the local Floodgate bridge.
+
 ## Player tracking
 
 The Linux preview derives a lightweight online roster from Paper join/leave log messages and the response to the `list` command. It accepts Paper's Floodgate `+` username prefix. Player history is currently in memory and resets when BlockPilot restarts; detailed health, ping, world, location and UUID data are not available through this log parser. Moderation endpoints map a fixed action allowlist to Paper commands after strict player-name and argument validation.
