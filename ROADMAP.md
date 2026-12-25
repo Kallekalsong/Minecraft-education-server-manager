@@ -24,8 +24,9 @@ This roadmap describes the gap between the current repository and the intended m
 
 ## Milestone 3 — API and authentication foundation
 - [ ] Versioned `/api/v1` contract and OpenAPI documentation.
-- [ ] Secure first-run administrator setup, password hashing and expiring sessions.
-- [ ] CSRF protection, rate limits, audit trail and role-based authorization.
+- [x] Secure first-run administrator setup, password hashing and 12-hour sessions.
+- [x] CSRF protection for cookie-authenticated state changes and basic login rate limiting.
+- [ ] Persistent audit trail and role-based authorization.
 - [ ] Authenticated WebSocket connections.
 - [ ] Stable host and instance IDs with persistent storage.
 
