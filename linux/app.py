@@ -386,7 +386,7 @@ def player_action(slug):
   commands[action]=f"gamemode {mode} {player}"
  if action=="private_message":
   message=str(d.get("message",""))
-  if not message or len(message)>200 or any(c in message for c in "\\r\\n\\0"): return jsonify(error="Message must be 1–200 characters on one line."),400
+  if not message or len(message)>200 or any(c in message for c in "\r\n\0"): return jsonify(error="Message must be 1–200 characters on one line."),400
   commands[action]=f"tell {player} {message}"
  if action in ("kill","clear_inventory") and d.get("confirm")!=action+":"+player:
   return jsonify(error=f"Confirmation required: {action}:{player}"),400
