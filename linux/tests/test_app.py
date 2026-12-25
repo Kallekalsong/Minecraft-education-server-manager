@@ -141,12 +141,12 @@ class Tests(unittest.TestCase):
   try:
    endpoint=f"/api/worlds/{slug}/players/action"
    r=self.client.post(endpoint,headers=self.h,json={"action":"whitelist_add","player":"+BedrockGuy"})
-   self.assertEqual(r.status_code,200,r.json); self.assertIn("whitelist add +BedrockGuy\\n",fake.stdin.getvalue())
+   self.assertEqual(r.status_code,200,r.json); self.assertIn("whitelist add +BedrockGuy\n",fake.stdin.getvalue())
    self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"kill","player":"Steve"}).status_code,400)
    r=self.client.post(endpoint,headers=self.h,json={"action":"kill","player":"Steve","confirm":"kill:Steve"})
    self.assertEqual(r.status_code,200,r.json)
-   self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"op","player":"Steve\\nstop"}).status_code,400)
-   self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"ban","player":"Steve","reason":"bad\\nreason"}).status_code,400)
+   self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"op","player":"Steve\nstop"}).status_code,400)
+   self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"ban","player":"Steve","reason":"bad\nreason"}).status_code,400)
    self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"gamemode","player":"Steve","gamemode":"invalid"}).status_code,400)
   finally: self.app.PAPER.pop(slug,None)
  def test_command_validation(self):
