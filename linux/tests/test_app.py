@@ -205,8 +205,8 @@ class Tests(unittest.TestCase):
   world_id="forge-console-test"
   root=Path(self.tmp.name)/"worlds"/world_id
   root.mkdir(parents=True,exist_ok=True)
-  (root/"run.sh").write_text("#!/bin/bash\\necho forge\\n")
-  (root/"eula.txt").write_text("eula=true\\n")
+  (root/"run.sh").write_text("#!/bin/bash\necho forge\n")
+  (root/"eula.txt").write_text("eula=true\n")
   (root/"blockpilot.json").write_text(json.dumps({"name":"Forge Console","type":"forge","port":25791,"bedrock_port":19191,"eula_accepted":True,"created":"2026-01-02"}))
   class FakeProc:
    def __init__(self): self.stdin=io.StringIO(); self.stdout=io.StringIO()
@@ -221,7 +221,7 @@ class Tests(unittest.TestCase):
     self.assertEqual(command.status_code,200,command.json)
     stopped=self.client.post(f"/api/worlds/{world_id}/stop",headers=self.h)
     self.assertEqual(stopped.status_code,200,stopped.json)
-    self.assertIn("list\\nstop\\n",fake.stdin.getvalue())
+    self.assertIn("list\nstop\n",fake.stdin.getvalue())
     self.assertIn("server graceful",stopped.json["message"])
   finally:
    self.app.PAPER.pop(world_id,None)
@@ -288,7 +288,7 @@ class Tests(unittest.TestCase):
   world_id="forge-bridge-blocked"
   root=Path(self.tmp.name)/"worlds"/world_id
   root.mkdir(parents=True,exist_ok=True)
-  (root/"run.sh").write_text("#!/bin/bash\\n")
+  (root/"run.sh").write_text("#!/bin/bash\n")
   (root/"blockpilot.json").write_text(json.dumps({"name":"Forge bridge blocked","type":"forge","port":25790,"bedrock_port":19190}))
   r=self.client.post(f"/api/worlds/{world_id}/bridge/start",headers=self.h)
   self.assertEqual(r.status_code,409)
