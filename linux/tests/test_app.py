@@ -125,6 +125,34 @@ class Tests(unittest.TestCase):
   w=self.create("Logs Test",25682).json["world"]
   self.assertEqual(self.client.get(f"/api/worlds/{w['id']}/logs",headers=self.h).status_code,200)
   self.assertEqual(self.client.get("/api/worlds/invalid!/logs",headers=self.h).status_code,400)
+ def test_server_settings_validation_and_unknown_key_preservation(self):
+  w=self.create("Settings Test",25698).json["world"]; p=self.app.folder(w["id"])
+  props=p/"server.properties"; props.write_text(props.read_text()+"# user setting\\ncustom-plugin-setting=keep-me\\n")
+  initial=self.client.get(f"/api/worlds/{w['id']}/settings",headers=self.h)
+  self.assertEqual(initial.status_code,200)
+  payload={"name":"Updated World","port":25710,"bedrock_port":19210,"gamemode":"creative","difficulty":"hard","seed":"Seed_123","max_players":50,"view_distance":12,"simulation_distance":10,"pvp":False,"allow_flight":True,"spawn_monsters":False,"command_blocks":False}
+  updated=self.client.put(f"/api/worlds/{w['id']}/settings",headers=self.h,json=payload)
+  self.assertEqual(updated.status_code,200,updated.json)
+  saved=props.read_text()
+  self.assertIn("custom-plugin-setting=keep-me",saved)
+  self.assertIn("server-port=25710",saved)
+  self.assertIn("max-players=50",saved)
+  self.assertIn("pvp=false",saved)
+  result=self.client.get(f"/api/worlds/{w['id']}/settings",headers=self.h).json["settings"]
+  self.assertEqual(result["name"],"Updated World")
+  self.assertEqual(result["bedrock_port"],19210)
+  self.assertEqual(result["gamemode"],"creative")
+  self.assertFalse(result["pvp"])
+  invalid=self.client.put(f"/api/worlds/{w['id']}/settings",headers=self.h,json={"max_players":0})
+  self.assertEqual(invalid.status_code,400)
+  other=self.create("Port Collision",25711).json["world"]
+  conflict=self.client.put(f"/api/worlds/{w['id']}/settings",headers=self.h,json={"port":other["port"]})
+  self.assertEqual(conflict.status_code,409)
+  class Running:
+   def poll(self): return None
+  self.app.PAPER[w["id"]]=Running()
+  try: self.assertEqual(self.client.put(f"/api/worlds/{w['id']}/settings",headers=self.h,json={"name":"Busy"}).status_code,409)
+  finally: self.app.PAPER.pop(w["id"],None)
  def test_player_tracking_and_safe_moderation_commands(self):
   w=self.create("Player Actions",25697).json["world"]; slug=w["id"]
   self.app.addlog(slug,"[Server thread/INFO]: +BedrockGuy joined the game")
