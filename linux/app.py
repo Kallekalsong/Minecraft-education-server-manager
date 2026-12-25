@@ -58,6 +58,9 @@ def auth_status():
 def auth_setup():
  if CFG.get("admin_password_hash"): return jsonify(error="Administrator account is already configured. Sign in instead."),409
  if auth_limited(): return jsonify(error="Too many attempts. Wait 15 minutes and try again."),429
+ bootstrap=request.headers.get("X-BlockPilot-Token","")
+ if not bootstrap or not secrets.compare_digest(bootstrap,CFG["token"]):
+  auth_failed(); return jsonify(error="Enter the installer setup token to claim this BlockPilot host."),401
  password=str((request.get_json(silent=True) or {}).get("password",""))
  if len(password)<12 or len(password)>256: auth_failed(); return jsonify(error="Choose a password between 12 and 256 characters."),400
  CFG["admin_password_hash"]=generate_password_hash(password); persist_config()
