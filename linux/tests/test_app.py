@@ -73,6 +73,10 @@ class Tests(unittest.TestCase):
   self.assertEqual(setup.status_code,201,setup.json)
   csrf=setup.json["csrf"]
   self.assertNotEqual(self.app.CFG["admin_password_hash"],"a-strong-test-password-123")
+  self.assertEqual(os.stat(self.app.CFGFILE).st_mode&0o777,0o600)
+  cookie=setup.headers.get("Set-Cookie","")
+  self.assertIn("HttpOnly",cookie); self.assertIn("SameSite=Strict",cookie)
+  self.assertEqual(self.app.app.permanent_session_lifetime.total_seconds(),12*60*60)
   self.assertEqual(client.get("/api/worlds").status_code,200)
   blocked=client.post("/api/worlds",json={"name":"CSRF Blocked","port":25701,"bedrock_port":19201})
   self.assertEqual(blocked.status_code,403)
