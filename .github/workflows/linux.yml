@@ -26,4 +26,4 @@ jobs:
       - name: Dashboard JavaScript syntax
         run: node --check linux/web/app.js
       - name: Installer shell syntax
-        run: bash -n linux/install.sh linux/uninstall.sh
+        run: bash -n linux/install.sh linux/update.sh linux/uninstall.sh
