@@ -34,6 +34,10 @@ Create worlds with separate Java and Bedrock ports, game mode, difficulty and se
 
 World data is stored in /var/lib/blockpilot/worlds. Paper JAR, EduGeyser JAR, config and key are stored in /var/lib/blockpilot/jars. Back up this directory.
 
+## Instance settings
+
+Open a world's control dialog and choose **Settings** to edit the server name, Java/Bedrock ports, game mode, difficulty, seed, player limit, view/simulation distance, PvP, flight, mob spawning and command blocks. Save is allowed only while Paper and EduGeyser are stopped; changes apply on the next start. BlockPilot validates ports against other managed worlds and preserves unknown `server.properties` keys. Paper stays bound to localhost and `online-mode=false` for the local Floodgate bridge.
+
 ## Player management
 
 Open a world's control dialog and choose **Players** to view the roster derived from Paper join/leave events and the `list` command. The manager supports exact Paper usernames, including Floodgate's `+` prefix, and sends a fixed set of validated actions: kick, ban/pardon, whitelist, OP/de-OP, heal, feed, game mode and private message. Kill and clear-inventory actions require an extra confirmation. BlockPilot reports that a command was sent; the Paper console remains the source of truth for whether the server accepted it.
