@@ -7,7 +7,8 @@ class Tests(unittest.TestCase):
   sys.path.insert(0,str(Path(__file__).resolve().parents[1])); import app
   c.app=app; setup_client=app.app.test_client()
   c.initial_status=setup_client.get("/api/auth/status").json
-  c.setup_response=setup_client.post("/api/auth/setup",json={"username":"admin","password":"correct-horse-battery"})
+  c.setup_code=(Path(c.tmp.name)/"setup.key").read_text().strip()
+  c.setup_response=setup_client.post("/api/auth/setup",json={"setup_code":c.setup_code,"username":"admin","password":"correct-horse-battery"})
   c.setup_client=setup_client
  @classmethod
  def tearDownClass(c): c.tmp.cleanup()
@@ -27,14 +28,21 @@ class Tests(unittest.TestCase):
   self.assertNotIn("password",stored)
   self.assertNotEqual(stored["password_hash"],"correct-horse-battery")
   self.assertEqual((Path(self.tmp.name)/"session.key").stat().st_size,64)
-  self.assertEqual(self.setup_client.post("/api/auth/setup",json={"username":"second","password":"another-long-password"}).status_code,409)
+  self.assertFalse((Path(self.tmp.name)/"setup.key").exists())
+  self.assertEqual(self.setup_client.post("/api/auth/setup",json={"setup_code":self.setup_code,"username":"second","password":"another-long-password"}).status_code,409)
  def test_invalid_setup_credentials(self):
   from unittest.mock import patch
   client=self.app.app.test_client()
-  with patch.object(self.app,"account",return_value=None), patch.object(self.app,"save_account") as save:
+  with patch.object(self.app,"account",return_value=None), patch.object(self.app,"setup_code_valid",return_value=True), patch.object(self.app,"save_account") as save:
    self.assertEqual(client.post("/api/auth/setup",json={"username":"x","password":"short"}).status_code,400)
    self.assertEqual(client.post("/api/auth/setup",json={"username":"validuser","password":"short"}).status_code,400)
    save.assert_not_called()
+ def test_setup_rejects_missing_or_wrong_code(self):
+  from unittest.mock import patch
+  client=self.app.app.test_client()
+  with patch.object(self.app,"account",return_value=None):
+   self.assertEqual(client.post("/api/auth/setup",json={"username":"validuser","password":"long-enough-password"}).status_code,403)
+   self.assertEqual(client.post("/api/auth/setup",json={"setup_code":"incorrect","username":"validuser","password":"long-enough-password"}).status_code,403)
  def test_login_rejects_wrong_password(self):
   client=self.app.app.test_client()
   self.assertEqual(client.post("/api/auth/login",json={"username":"admin","password":"wrong-password"}).status_code,401)
