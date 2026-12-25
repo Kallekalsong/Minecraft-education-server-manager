@@ -19,7 +19,20 @@ class Tests(unittest.TestCase):
   self.h={"X-CSRF-Token":login.json["csrf"]}
  def create(self,name,port):
   return self.client.post("/api/worlds",headers=self.h,json={"name":name,"port":port,"bedrock_port":19132+(port-25671)})
- def test_health(self): self.assertEqual(self.client.get("/api/health").status_code,200)
+ def test_health(self):
+  response=self.client.get("/api/health")
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response.headers.get("X-Frame-Options"),"DENY")
+  self.assertIn("Content-Security-Policy",response.headers)
+ def test_login_cookie_security(self):
+  client=self.app.app.test_client()
+  response=client.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"})
+  cookie=response.headers.get("Set-Cookie","")
+  self.assertEqual(response.status_code,200)
+  self.assertIn("HttpOnly",cookie)
+  self.assertIn("SameSite=Strict",cookie)
+  self.assertIn("blockpilot_session=",cookie)
+  self.assertEqual(self.client.get("/api/worlds").headers.get("Cache-Control"),"no-store")
  def test_auth(self): self.assertEqual(self.app.app.test_client().get("/api/worlds").status_code,401)
  def test_initial_setup_and_account_security(self):
   self.assertTrue(self.initial_status["setup_required"])
