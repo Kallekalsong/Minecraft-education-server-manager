@@ -1,6 +1,6 @@
 # BlockPilot Linux — Education host preview
 
-Hosted Ubuntu control panel for multiple Minecraft Education-compatible worlds using Paper + EduGeyser Standalone + Floodgate.
+Hosted Ubuntu control panel for Paper worlds and imported Forge worlds. Paper Education support currently uses EduGeyser Standalone + Floodgate; Forge lifecycle support is separate.
 
 ## Install
 
@@ -16,7 +16,7 @@ Hosted Ubuntu control panel for multiple Minecraft Education-compatible worlds u
 
 The installer creates an unprivileged blockpilot service account, Python virtual environment and systemd service. Persistent data lives in /var/lib/blockpilot. The administrator hash is stored in auth.json and the persistent Flask session key in session.key; neither is part of the repository. Existing world and JAR data is preserved when upgrading. It does not modify existing Docker services or firewall rules.
 
-## Configure Education support
+## Forge worlds (including Minecraft Earth)\n\nImported Forge worlds are detected from `blockpilot.json` (`type: forge`) or a local `run.sh`. The manager starts the world's own `run.sh --nogui`, uses Java 17 when `/usr/lib/jvm/java-17-openjdk-amd64/bin/java` exists, captures the server console, sends commands, and performs a graceful `stop`. It does not replace the Forge JARs, mods, dimensions, or save files. Keep the Forge world under `/var/lib/blockpilot/worlds/<world-id>`. Back it up before making changes.\n\n**Education connectivity for Forge is not yet integrated in this Linux dashboard.** The Standalone EduGeyser + Floodgate flow below is for Paper worlds only. For Forge 1.20.1, the intended compatibility path is ViaProxy + EduGeyser-ViaProxy; do not install the Paper Standalone bridge into the Forge world.\n\n## Configure Education support (Paper only)
 
 In Settings, upload these files from your known-working setup:
 
@@ -31,7 +31,7 @@ Each world uses its own Paper port bound to 127.0.0.1 and a separate Bedrock por
 
 ## World management
 
-Create worlds with separate Java and Bedrock ports, game mode, difficulty and seed. Accept the Minecraft EULA explicitly per world. Start Paper; when it is ready, BlockPilot launches EduGeyser automatically if all bridge assets are uploaded. You can also start the bridge separately from the world card. Stop sends a graceful Paper stop and signals EduGeyser to exit.
+Create worlds with separate Java and Bedrock ports, game mode, difficulty and seed. Accept the Minecraft EULA explicitly per world. Start Paper; when it is ready, BlockPilot launches EduGeyser automatically if all bridge assets are uploaded. Forge worlds use their own run.sh and do not launch the Paper bridge. You can also start the bridge separately from the world card. Stop sends a graceful Paper stop and signals EduGeyser to exit.
 
 World data is stored in /var/lib/blockpilot/worlds. Paper JAR, EduGeyser JAR, config and key are stored in /var/lib/blockpilot/jars. Back up this directory.
 
