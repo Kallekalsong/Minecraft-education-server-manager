@@ -1,0 +1,44 @@
+# BlockPilot architecture
+
+## Current repository shape
+
+BlockPilot is currently a Python application with two distinct management surfaces:
+
+- **Windows companion:** `app.py` (Flask API + process manager) serves the static dashboard in `docs/`. PyInstaller packages this as a Windows executable.
+- **Ubuntu preview:** `linux/app.py` (Flask API + Paper/EduGeyser process manager) serves `linux/web/`. `linux/install.sh` installs it as a systemd service with persistent data under `/var/lib/blockpilot`.
+- **Tests:** `tests/` covers the Windows API; `linux/tests/` covers the Linux API and lifecycle behavior.
+- **CI:** `.github/workflows/build-release.yml` builds the Windows executable; `.github/workflows/linux.yml` checks the Linux service.
+
+The two editions are not yet a shared client/server product. They have separate APIs, configuration formats, dashboards and process managers. Do not assume feature parity.
+
+## Linux runtime
+
+The Linux service stores shared server assets in `$BLOCKPILOT_HOME/jars` and per-world instance data in `$BLOCKPILOT_HOME/worlds/<id>`. Each world has its own metadata, EULA marker, Paper properties, plugin directory and generated EduGeyser configuration. Paper is intended to bind to loopback; Education clients connect through the Bedrock bridge.
+
+Current implementation uses Flask routes and in-memory `PAPER`, `BRIDGE` and `LOGS` registries. Process state and recent log buffers are therefore not durable across service restarts. Treat this as a known reliability limitation until a supervised process registry is implemented.
+
+## Security boundaries
+
+- All Linux management API routes except health require `X-BlockPilot-Token`.
+- The Linux service runs as the dedicated `blockpilot` user under systemd.
+- Per-world paths are resolved and validated through the world ID slug.
+- Plugin JARs and server JARs are executable code and must be treated as untrusted.
+- Floodgate `key.pem` is a private authentication secret. It must not be included in exported world archives.
+- The current token-based API is a trusted-network preview, not a hardened public internet service. Do not port-forward it.
+
+## Intended direction
+
+1. Harden the existing Linux service and protect user data.
+2. Add durable instance/process lifecycle management, backups and configuration validation.
+3. Establish a versioned API and authenticated host-agent protocol.
+4. Consolidate reusable frontend/API client code where it does not destabilize existing editions.
+5. Package a desktop client and separately installable Ubuntu and Windows host services.
+6. Add end-to-end coverage against disposable server fixtures before claiming Minecraft compatibility.
+
+## Design constraints
+
+- Never merge separate instance directories or share mutable world state.
+- Never expose host shell execution through the normal Minecraft console.
+- Preserve unknown configuration keys when editing server configuration.
+- Never claim Education compatibility without testing the exact server bridge, Floodgate build and Education client.
+- Production deployment, release publication and changes to live server data require explicit user authorization.
