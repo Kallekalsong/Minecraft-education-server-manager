@@ -1,7 +1,35 @@
-const $=s=>document.querySelector(s);let token=localStorage.bpLinuxToken||"",active=null,pending=null,poll=null,asked=false;
+const $=s=>document.querySelector(s);let token="",csrfToken="",authMode="login",authResolve=null,active=null,pending=null,poll=null;
 function toast(t){let e=$("#toast");e.textContent=t;e.classList.add("show");setTimeout(()=>e.classList.remove("show"),3000)}
-async function api(path,opts={}){let h={...(opts.headers||{}),"X-BlockPilot-Token":token};if(!(opts.body instanceof FormData))h["Content-Type"]="application/json";let r=await fetch(path,{...opts,headers:h}),d=await r.json().catch(()=>({error:"Bad response"}));if(!r.ok)throw Error(d.error||r.statusText);return d}
-async function auth(){if(token||asked)return;asked=true;token=(prompt("Enter the access token printed by the Ubuntu installer:")||"").trim();if(token)localStorage.bpLinuxToken=token}
+async function api(path,opts={}){let h={...(opts.headers||{})},method=(opts.method||"GET").toUpperCase();if(token)h["X-BlockPilot-Token"]=token;if(csrfToken&&["POST","PUT","PATCH","DELETE"].includes(method))h["X-CSRF-Token"]=csrfToken;if(!(opts.body instanceof FormData))h["Content-Type"]="application/json";let r=await fetch(path,{...opts,credentials:"same-origin",headers:h}),d=await r.json().catch(()=>({error:"Bad response"}));if(!r.ok)throw Error(d.error||r.statusText);return d}
+async function auth(){
+ let r=await fetch("/api/auth/status",{credentials:"same-origin"}),d=await r.json();
+ if(d.authenticated){csrfToken=d.csrf||"";$("#authGate").classList.add("hidden");return}
+ authMode=d.setup_required?"setup":"login";
+ $("#authTitle").textContent=authMode==="setup"?"Create administrator account":"Sign in to BlockPilot";
+ $("#authHelp").textContent=authMode==="setup"?"Choose a strong password. It will be stored as a one-way hash.":"Enter your administrator password to continue.";
+ $("#authPasswordLabel").firstChild.textContent=authMode==="setup"?"Administrator password":"Password";
+ $("#authPassword").autocomplete=authMode==="setup"?"new-password":"current-password";
+ $("#authPassword").placeholder=authMode==="setup"?"At least 12 characters":"Administrator password";
+ $("#authSubmit").textContent=authMode==="setup"?"Create administrator password":"Sign in";
+ $("#authGate").classList.remove("hidden");
+ return new Promise(resolve=>{authResolve=resolve});
+}
+$("#authForm").onsubmit=async e=>{
+ e.preventDefault();let password=$("#authPassword").value;
+ try{
+  let endpoint=authMode==="setup"?"/api/auth/setup":"/api/auth/login";
+  let r=await fetch(endpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})});
+  let d=await r.json().catch(()=>({error:"Bad response"}));if(!r.ok)throw Error(d.error||r.statusText);
+  csrfToken=d.csrf||"";$("#authPassword").value="";$("#authGate").classList.add("hidden");toast(authMode==="setup"?"Administrator account created":"Signed in");
+  if(authResolve){authResolve();authResolve=null}
+ }catch(err){toast(err.message)}
+};
+$("#logout").onclick=async()=>{try{await api("/api/auth/logout",{method:"POST"});location.reload()}catch(e){toast(e.message)}};
+$("#passwordForm").onsubmit=async e=>{
+ e.preventDefault();
+ try{let d=await api("/api/auth/password",{method:"POST",body:JSON.stringify({current_password:$("#currentPassword").value,new_password:$("#newPassword").value})});csrfToken=d.csrf;$("#passwordForm").reset();toast("Administrator password updated")}
+ catch(err){toast(err.message)}
+};
 function card(w){let e=document.createElement("article");e.className="card";let top=document.createElement("div");top.className="cardtop";let ico=document.createElement("div");ico.className="worldicon";ico.textContent="⛏";let state=document.createElement("span");state.className="state "+(w.running?"on":"");state.textContent=w.bridge_running?"● EDUCATION ONLINE":w.running?"● PAPER RUNNING":"○ STOPPED";top.append(ico,state);let h=document.createElement("h3");h.textContent=w.name;let p=document.createElement("p");p.textContent="Java "+w.port+" · Education "+w.bedrock_port+" · "+w.gamemode;let actions=document.createElement("div");actions.className="actions";let add=(txt,fn,cl="action")=>{let b=document.createElement("button");b.className=cl;b.textContent=txt;b.onclick=fn;actions.append(b)};add(w.running?"Open console":"Start world",()=>w.running?open(w):start(w));if(w.running&&!w.bridge_running)add("Start Education bridge",()=>startBridge(w),"action");if(w.running||w.bridge_running)add("Stop safely",()=>stop(w),"action stop");add("Manage",()=>open(w),"action ghost");add("Download",()=>download(w),"action ghost");e.append(top,h,p,actions);return e}
 async function refresh(){try{let d=await api("/api/worlds");syncBackupWorlds(d.worlds);$("#count").textContent=d.worlds.length;$("#running").textContent=d.worlds.filter(w=>w.running).length;$("#jar").textContent=d.assets.paper?"READY":"MISSING";$("#paperAsset").textContent=d.assets.paper?"Uploaded":"Not uploaded";$("#geyserAsset").textContent=d.assets.edugeyser?"Uploaded":"Not uploaded";$("#keyAsset").textContent=d.assets.key?"Uploaded":"Not uploaded";$("#configAsset").textContent=d.assets.config?"Uploaded":"Not uploaded";$("#grid").replaceChildren();if(!d.worlds.length){let e=document.createElement("div");e.className="empty";e.textContent="No worlds yet. Create your first world below.";$("#grid").append(e)}else d.worlds.forEach(w=>$("#grid").append(card(w)));if(active){let w=d.worlds.find(x=>x.id===active.id);if(!w)close();else{active=w;$("#info").textContent="Port "+w.port+" · "+(w.running?"Running":"Stopped")}}}catch(e){if(token)toast(e.message)}}
 async function start(w){if(!w.eula_accepted){pending=w;$("#agree").checked=false;$("#accept").disabled=true;$("#eula").classList.remove("hidden");return}try{let d=await api("/api/worlds/"+w.id+"/start",{method:"POST"});toast(d.message);open(w);refresh()}catch(e){toast(e.message)}}
@@ -72,4 +100,4 @@ async function deleteBackup(id,bid){
 function pluginPicker(){let i=document.createElement("input");i.type="file";i.accept=".jar";i.onchange=async()=>{let f=i.files[0];if(!f||!active)return;let d=new FormData();d.append("file",f);try{let r=await api("/api/worlds/"+active.id+"/plugins",{method:"POST",body:d});toast(r.message)}catch(e){toast(e.message)}};i.click()}
 async function del(){if(!active||!confirm("Permanently delete "+active.name+" and all its world files?"))return;try{await api("/api/worlds/"+active.id,{method:"DELETE",body:JSON.stringify({confirm:active.id})});toast("World deleted");close();refresh()}catch(e){toast(e.message)}}
 async function download(w){try{let r=await fetch("/api/worlds/"+w.id+"/download",{headers:{"X-BlockPilot-Token":token}});if(!r.ok)throw Error("Download failed ("+r.status+")");let blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=w.id+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);toast("World download started")}catch(e){toast(e.message)}}
-auth().then(refresh);setInterval(()=>{if(!document.hidden)refresh()},5000);
+auth().then(()=>{refresh();setInterval(()=>{if(!document.hidden)refresh()},5000)}).catch(e=>toast(e.message));
