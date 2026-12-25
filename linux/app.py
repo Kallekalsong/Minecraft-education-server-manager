@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """BlockPilot Linux: hosted multi-world Paper + EduGeyser manager."""
 import json,os,re,secrets,shutil,socket,subprocess,threading,time,signal
-from pathlib import Path
+from pathlib import Path,PurePosixPath
+import tempfile
 import yaml
 from flask import Flask,request,jsonify,send_from_directory,send_file
-ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; CFGFILE=ROOT/"config.json"; WEB=Path(__file__).parent/"web"
-for p in (ROOT,WORLDS,JARS): p.mkdir(parents=True,exist_ok=True)
+ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; BACKUPS=ROOT/"backups"; CFGFILE=ROOT/"config.json"; WEB=Path(__file__).parent/"web"
+for p in (ROOT,WORLDS,JARS,BACKUPS): p.mkdir(parents=True,exist_ok=True)
 if not CFGFILE.exists(): CFGFILE.write_text(json.dumps({"token":secrets.token_urlsafe(32),"listen_host":"127.0.0.1"},indent=2))
 CFG=json.loads(CFGFILE.read_text()); app=Flask(__name__,static_folder=None); app.config["MAX_CONTENT_LENGTH"]=512*1024*1024
 LOCK=threading.RLock(); PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
@@ -259,6 +260,124 @@ def delete(slug):
  if alive(PAPER,slug) or alive(BRIDGE,slug): return jsonify(error="Stop the world before deleting."),409
  if (request.get_json(silent=True) or {}).get("confirm")!=slug: return jsonify(error="Confirmation mismatch."),400
  shutil.rmtree(p); LOGS.pop(slug,None); return jsonify(ok=True)
+def backup_folder(slug):
+ if not SLUG.fullmatch(slug): raise ValueError()
+ base=(BACKUPS/slug).resolve()
+ if base.parent!=BACKUPS.resolve(): raise ValueError()
+ base.mkdir(parents=True,exist_ok=True)
+ return base
+
+def backup_file(slug,backup_id):
+ if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}",str(backup_id)): raise ValueError()
+ base=backup_folder(slug); target=(base/(backup_id+".zip")).resolve()
+ if target.parent!=base: raise ValueError()
+ return target
+
+def make_backup(slug,p):
+ import zipfile
+ backup_id=time.strftime("%Y%m%dT%H%M%SZ",time.gmtime())+"-"+secrets.token_hex(4)
+ target=backup_file(slug,backup_id); tmp=target.with_suffix(".zip.tmp")
+ try:
+  with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+   for f in p.rglob("*"):
+    if not f.is_file(): continue
+    rel=f.relative_to(p)
+    # Backups deliberately omit credentials and manager lifecycle metadata.
+    if rel.name.lower()=="key.pem" or rel.as_posix() in ("blockpilot.json","eula.txt") or rel.name.endswith(".upload"): continue
+    z.write(f,rel.as_posix())
+  tmp.replace(target)
+ except Exception:
+  tmp.unlink(missing_ok=True)
+  raise
+ stat=target.stat()
+ return {"id":backup_id,"size":stat.st_size,"created":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(stat.st_mtime))}
+
+@app.get("/api/worlds/<slug>/backups")
+def list_backups(slug):
+ try: meta(slug); folder=backup_folder(slug)
+ except Exception: return jsonify(error="World not found."),404
+ out=[]
+ for f in folder.glob("*.zip"):
+  try:
+   backup_id=f.stem
+   if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}",backup_id): continue
+   st=f.stat(); out.append({"id":backup_id,"size":st.st_size,"created":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(st.st_mtime))})
+  except OSError: continue
+ return jsonify(backups=sorted(out,key=lambda x:x["created"],reverse=True))
+
+@app.post("/api/worlds/<slug>/backups")
+def create_backup(slug):
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ if alive(PAPER,slug) or alive(BRIDGE,slug): return jsonify(error="Stop Paper and EduGeyser before creating a backup. Offline backups prevent copying a changing world."),409
+ try: result=make_backup(slug,p)
+ except OSError as e: return jsonify(error=f"Backup could not be written: {e}"),507
+ except Exception: return jsonify(error="Backup failed. Check BlockPilot service logs."),500
+ return jsonify(ok=True,backup=result),201
+
+@app.get("/api/worlds/<slug>/backups/<backup_id>/download")
+def download_backup(slug,backup_id):
+ try: meta(slug); f=backup_file(slug,backup_id)
+ except Exception: return jsonify(error="Backup not found."),404
+ if not f.is_file(): return jsonify(error="Backup not found."),404
+ return send_file(f,mimetype="application/zip",as_attachment=True,download_name=slug+"-"+backup_id+".zip")
+
+@app.delete("/api/worlds/<slug>/backups/<backup_id>")
+def delete_backup(slug,backup_id):
+ try: meta(slug); f=backup_file(slug,backup_id)
+ except Exception: return jsonify(error="Backup not found."),404
+ if not f.is_file(): return jsonify(error="Backup not found."),404
+ if (request.get_json(silent=True) or {}).get("confirm")!=backup_id: return jsonify(error="Confirmation mismatch."),400
+ f.unlink()
+ return jsonify(ok=True)
+
+@app.post("/api/worlds/<slug>/backups/<backup_id>/restore")
+def restore_backup(slug,backup_id):
+ import zipfile,stat
+ try: p,m=meta(slug); archive=backup_file(slug,backup_id)
+ except Exception: return jsonify(error="World or backup not found."),404
+ if not archive.is_file(): return jsonify(error="Backup not found."),404
+ if alive(PAPER,slug) or alive(BRIDGE,slug): return jsonify(error="Stop Paper and EduGeyser before restoring a backup."),409
+ if (request.get_json(silent=True) or {}).get("confirm")!="restore:"+backup_id: return jsonify(error="Restore confirmation mismatch."),400
+ stage=None; old=None
+ try:
+  # Create a rollback point before replacing any instance files.
+  safety=make_backup(slug,p)
+  stage=Path(tempfile.mkdtemp(prefix=".restore-"+slug+"-",dir=WORLDS))
+  shutil.copy2(p/"blockpilot.json",stage/"blockpilot.json")
+  if (p/"eula.txt").exists(): shutil.copy2(p/"eula.txt",stage/"eula.txt")
+  # Keep private Floodgate keys out of archives but preserve the currently installed keys.
+  for key in p.rglob("key.pem"):
+   if key.is_file():
+    dest=stage/key.relative_to(p); dest.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(key,dest)
+  with zipfile.ZipFile(archive,"r") as z:
+   infos=z.infolist()
+   if len(infos)>250000: raise ValueError("Backup contains too many entries.")
+   total=0
+   for info in infos:
+    rel=PurePosixPath(info.filename)
+    if rel.is_absolute() or ".." in rel.parts or "\\" in info.filename: raise ValueError("Unsafe path in backup.")
+    if not rel.parts: continue
+    if rel.as_posix() in ("blockpilot.json","eula.txt") or rel.name.lower()=="key.pem": raise ValueError("Backup contains protected metadata or a private key.")
+    mode=(info.external_attr>>16)&0o170000
+    if mode==stat.S_IFLNK: raise ValueError("Symbolic links are not allowed in backups.")
+    total+=info.file_size
+    if total>512*1024*1024*1024: raise ValueError("Backup expands beyond the 512 GiB safety limit.")
+   z.extractall(stage)
+  old=WORLDS/(".rollback-"+slug+"-"+secrets.token_hex(4))
+  os.replace(p,old)
+  try: os.replace(stage,p); stage=None
+  except Exception: os.replace(old,p); old=None; raise
+  shutil.rmtree(old); old=None
+  return jsonify(ok=True,message="Backup restored. A safety backup was created first.",safety_backup=safety)
+ except (zipfile.BadZipFile,ValueError,OSError) as e:
+  return jsonify(error=f"Restore failed safely: {e}"),400
+ except Exception:
+  return jsonify(error="Restore failed. The original instance directory was preserved where possible."),500
+ finally:
+  if stage and stage.exists(): shutil.rmtree(stage,ignore_errors=True)
+  if old and old.exists() and not p.exists(): os.replace(old,p)
+
 @app.get("/api/worlds/<slug>/download")
 def download(slug):
  try: p,m=meta(slug)
