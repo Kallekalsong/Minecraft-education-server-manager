@@ -210,6 +210,48 @@ class Tests(unittest.TestCase):
  def test_download(self):
   w=self.create("Download Test",25676).json["world"]
   r=self.client.get(f"/api/worlds/{w['id']}/download",headers=self.h); self.assertEqual(r.status_code,200)
+ def test_offline_backup_restore_and_private_key_exclusion(self):
+  import zipfile
+  w=self.create("Backup Test",25692).json["world"]; p=self.app.folder(w["id"])
+  (p/"world").mkdir(); (p/"world"/"level.dat").write_text("original-world")
+  (p/"plugins"/"floodgate").mkdir(parents=True); (p/"plugins"/"floodgate"/"key.pem").write_text("PRIVATE")
+  r=self.client.post(f"/api/worlds/{w['id']}/backups",headers=self.h)
+  self.assertEqual(r.status_code,201,r.json); backup=r.json["backup"]["id"]
+  archive=self.app.backup_file(w["id"],backup)
+  with zipfile.ZipFile(archive) as z:
+   self.assertTrue(any(n.endswith("level.dat") for n in z.namelist()))
+   self.assertFalse(any(n.lower().endswith("key.pem") for n in z.namelist()))
+  (p/"world"/"level.dat").write_text("changed-world")
+  r=self.client.post(f"/api/worlds/{w['id']}/backups/{backup}/restore",headers=self.h,json={"confirm":"restore:"+backup})
+  self.assertEqual(r.status_code,200,r.json)
+  self.assertEqual((p/"world"/"level.dat").read_text(),"original-world")
+  self.assertEqual((p/"plugins"/"floodgate"/"key.pem").read_text(),"PRIVATE")
+  self.assertTrue(self.app.backup_file(w["id"],r.json["safety_backup"]["id"]).is_file())
+ def test_backup_requires_stopped_instance(self):
+  w=self.create("Busy Backup",25693).json["world"]
+  class Running:
+   def poll(self): return None
+  self.app.PAPER[w["id"]]=Running()
+  try:
+   r=self.client.post(f"/api/worlds/{w['id']}/backups",headers=self.h)
+   self.assertEqual(r.status_code,409)
+  finally: self.app.PAPER.pop(w["id"],None)
+ def test_restore_rejects_path_traversal(self):
+  import zipfile
+  w=self.create("Unsafe Restore",25694).json["world"]
+  backup="20261225T000000Z-deadbeef"; archive=self.app.backup_file(w["id"],backup)
+  with zipfile.ZipFile(archive,"w") as z: z.writestr("../escaped.txt","not allowed")
+  r=self.client.post(f"/api/worlds/{w['id']}/backups/{backup}/restore",headers=self.h,json={"confirm":"restore:"+backup})
+  self.assertEqual(r.status_code,400,r.json)
+  self.assertFalse((Path(self.tmp.name)/"worlds"/"escaped.txt").exists())
+ def test_backup_delete_requires_confirmation(self):
+  w=self.create("Delete Backup",25695).json["world"]
+  created=self.client.post(f"/api/worlds/{w['id']}/backups",headers=self.h)
+  self.assertEqual(created.status_code,201)
+  backup=created.json["backup"]["id"]
+  endpoint=f"/api/worlds/{w['id']}/backups/{backup}"
+  self.assertEqual(self.client.delete(endpoint,headers=self.h,json={"confirm":"wrong"}).status_code,400)
+  self.assertEqual(self.client.delete(endpoint,headers=self.h,json={"confirm":backup}).status_code,200)
  def test_download_excludes_floodgate_private_keys(self):
   import zipfile
   w=self.create("Secret Export Test",25677).json["world"]
