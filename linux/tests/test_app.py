@@ -61,6 +61,12 @@ class Tests(unittest.TestCase):
   response=client.post("/api/auth/logout",headers={"X-CSRF-Token":login["csrf"]})
   self.assertEqual(response.status_code,200)
   self.assertEqual(client.get("/api/worlds").status_code,401)
+ def test_logout_revokes_other_active_sessions(self):
+  first=self.app.app.test_client(); second=self.app.app.test_client()
+  one=first.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"}).json
+  two=second.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"}).json
+  self.assertEqual(first.post("/api/auth/logout",headers={"X-CSRF-Token":one["csrf"]}).status_code,200)
+  self.assertEqual(second.get("/api/worlds").status_code,401)
  def test_removed_account_invalidates_existing_session(self):
   from unittest.mock import patch
   with patch.object(self.app,"account",return_value=None):
