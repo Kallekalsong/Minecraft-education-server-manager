@@ -21,6 +21,8 @@ This documents the current Linux preview API. It is not yet the versioned shared
 | GET | `/api/worlds` | List instances and shared asset state |
 | POST | `/api/worlds` | Create an instance |
 | POST | `/api/worlds/{id}/eula` | Record explicit EULA acceptance |
+| GET | `/api/worlds/{id}/settings` | Read editable instance settings |
+| PUT | `/api/worlds/{id}/settings` | Validate and save settings while stopped; unknown server.properties keys are preserved |
 | POST | `/api/worlds/{id}/start` | Start Paper |
 | POST | `/api/worlds/{id}/stop` | Stop EduGeyser and Paper |
 | POST | `/api/worlds/{id}/bridge/start` | Start EduGeyser after Paper is ready |
