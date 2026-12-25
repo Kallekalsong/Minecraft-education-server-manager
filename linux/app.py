@@ -17,14 +17,26 @@ app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,
 LOCK=threading.RLock(); AUTH_LOCK=threading.Lock(); LOGIN_ATTEMPTS={}; PAPER={}; BRIDGE={}; LOGS={}; STARTING=set()
 NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$"); SLUG=re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$"); USERNAME=re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 def account():
- try: return json.loads(AUTHFILE.read_text())
+ try: data=json.loads(AUTHFILE.read_text())
  except FileNotFoundError: return None
+ if not isinstance(data,dict) or not isinstance(data.get("username"),str) or not isinstance(data.get("password_hash"),str):
+  raise RuntimeError("Administrator account file is invalid. Restore auth.json from backup or use the documented local recovery procedure.")
+ return data
 def setup_code_valid(value):
  try: expected=SETUPFILE.read_text().strip()
  except FileNotFoundError: return False
  return bool(expected and isinstance(value,str) and secrets.compare_digest(value,expected))
 def save_account(data):
  tmp=AUTHFILE.with_suffix(".tmp"); tmp.write_text(json.dumps(data,indent=2)); tmp.chmod(0o600); tmp.replace(AUTHFILE)
+@app.after_request
+def security_headers(response):
+ response.headers["X-Content-Type-Options"]="nosniff"
+ response.headers["X-Frame-Options"]="DENY"
+ response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
+ response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=()"
+ response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+ if app.config["SESSION_COOKIE_SECURE"]: response.headers["Strict-Transport-Security"]="max-age=31536000"
+ return response
 @app.before_request
 def auth():
  if not request.path.startswith("/api/") or request.path in ("/api/health","/api/auth/status","/api/auth/setup","/api/auth/login"): return None
@@ -48,7 +60,8 @@ def auth_status():
 def auth_setup():
  with AUTH_LOCK:
   if account() is not None: return jsonify(error="Administrator account already exists. Sign in instead."),409
-  d=request.get_json(silent=True) or {}
+  d=request.get_json(silent=True)
+  d=d if isinstance(d,dict) else {}
   if not setup_code_valid(d.get("setup_code")): return jsonify(error="Invalid one-time setup code."),403
   username=str(d.get("username","")).strip(); password=d.get("password","")
   if not USERNAME.fullmatch(username): return jsonify(error="Username must be 3–32 characters: letters, numbers, dot, underscore or hyphen."),400
@@ -62,7 +75,7 @@ def auth_setup():
 def auth_login():
  ip=request.remote_addr or "unknown"; now=time.time(); attempts=[t for t in LOGIN_ATTEMPTS.get(ip,[]) if now-t<900]
  if len(attempts)>=5: return jsonify(error="Too many sign-in attempts. Try again in 15 minutes."),429
- d=request.get_json(silent=True) or {}; username=str(d.get("username","")).strip(); password=d.get("password","")
+ d=request.get_json(silent=True); d=d if isinstance(d,dict) else {}; username=str(d.get("username","")).strip(); password=d.get("password","")
  data=account()
  from werkzeug.security import check_password_hash
  try: valid=bool(data and secrets.compare_digest(username,data.get("username","")) and isinstance(password,str) and check_password_hash(data.get("password_hash",""),password))
