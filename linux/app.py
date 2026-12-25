@@ -182,7 +182,7 @@ def addlog(slug,line,bridge=False):
   bucket=LOGS.setdefault(slug,{"paper":[],"bridge":[]})["bridge" if bridge else "paper"]
   clean=line.rstrip(); bucket.append(time.strftime("%H:%M:%S")+"  "+clean); del bucket[:-500]
   if not bridge:
-   match=re.search(r"(?:^|[\\s\\]])(\\+?[A-Za-z0-9_]{1,16}) (joined|left) the game(?:$|[.!])",clean)
+   match=re.search(r"(?:^|[\s\]])(\+?[A-Za-z0-9_]{1,16}) (joined|left) the game(?:$|[.!])",clean)
    if match:
     name,event=match.groups(); online=PLAYERS.setdefault(slug,set()); history=PLAYER_HISTORY.setdefault(slug,{})
     now=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()); entry=history.setdefault(name,{"first_seen":now,"last_seen":now})
@@ -326,7 +326,7 @@ def command(slug):
  if not p or p.poll() is not None: return jsonify(error="Paper is not running."),409
  if p.stdin is None: return jsonify(error="This server survived a BlockPilot restart. Stop it gracefully and start it again to restore interactive console access."),409
  p.stdin.write(cmd+"\n"); p.stdin.flush(); return jsonify(ok=True)
-PLAYER_NAME=re.compile(r"^\\+?[A-Za-z0-9_]{1,16}$")
+PLAYER_NAME=re.compile(r"^\+?[A-Za-z0-9_]{1,16}$")
 
 @app.get("/api/worlds/<slug>/players")
 def list_players(slug):
@@ -358,7 +358,7 @@ def player_action(slug):
  d=request.get_json(silent=True) or {}; action=str(d.get("action","")); player=str(d.get("player",""))
  if not PLAYER_NAME.fullmatch(player): return jsonify(error="Invalid player name. Use the exact Paper name, including a Floodgate + prefix if present."),400
  reason=str(d.get("reason","BlockPilot action")).strip()
- if not reason or len(reason)>120 or any(c in reason for c in "\\r\\n\\0"): return jsonify(error="Reason must be 1–120 characters on one line."),400
+ if not reason or len(reason)>120 or any(c in reason for c in "\r\n\0"): return jsonify(error="Reason must be 1–120 characters on one line."),400
  commands={
   "kick":f"kick {player} {reason}",
   "ban":f"ban {player} {reason}",
@@ -384,7 +384,7 @@ def player_action(slug):
   return jsonify(error=f"Confirmation required: {action}:{player}"),400
  command=commands.get(action)
  if not command: return jsonify(error="Unsupported player action."),400
- p.stdin.write(command+"\\n"); p.stdin.flush()
+ p.stdin.write(command+"\n"); p.stdin.flush()
  return jsonify(ok=True,message="Command sent. Check the Paper console to verify the server accepted it.",command=command)
 
 @app.get("/api/worlds/<slug>/logs")
