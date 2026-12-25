@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 if ! command -v python3 >/dev/null || ! python3 -c 'import venv' 2>/dev/null; then apt-get update; apt-get install -y python3 python3-venv python3-pip; fi
 command -v java >/dev/null || { echo "Install a Java runtime compatible with your Paper build, then rerun."; exit 1; }
 id blockpilot >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin blockpilot
-install -d -o root -g root "$APP"; install -d -o blockpilot -g blockpilot "$DATA" "$DATA/worlds" "$DATA/jars"
+install -d -o root -g root "$APP"; install -d -o blockpilot -g blockpilot "$DATA" "$DATA/worlds" "$DATA/jars"; chmod 750 "$DATA" "$DATA/worlds" "$DATA/jars"
 if [[ "$HERE" != "$APP" ]]; then cp -a "$HERE/." "$APP/"; fi
 python3 -m venv "$APP/.venv"; "$APP/.venv/bin/pip" install -r "$APP/requirements.txt"; chown -R root:root "$APP"
 cat > /etc/systemd/system/blockpilot.service <<EOF
