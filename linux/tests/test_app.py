@@ -26,7 +26,7 @@ class Tests(unittest.TestCase):
   self.app.PAPER["shutdown-test"]=paper
   self.app.BRIDGE["shutdown-test"]=bridge
   self.app.shutdown_all()
-  self.assertIn("stop\n",paper.stdin.getvalue())
+  self.assertEqual(paper.stdin.getvalue(),"stop"+chr(10))
   self.assertTrue(bridge.signals)
   self.assertNotIn("shutdown-test",self.app.PAPER)
   self.assertNotIn("shutdown-test",self.app.BRIDGE)
