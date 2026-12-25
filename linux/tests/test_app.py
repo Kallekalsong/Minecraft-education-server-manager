@@ -196,7 +196,8 @@ class Tests(unittest.TestCase):
     args,kwargs=popen.call_args
     self.assertEqual(args[0],["/bin/bash","./run.sh","--nogui"])
     self.assertEqual(kwargs["cwd"],root)
-    self.assertIsNotNone(kwargs["env"])\n    if Path("/usr/lib/jvm/java-17-openjdk-amd64/bin/java").is_file(): self.assertEqual(kwargs["env"]["JAVA_HOME"],"/usr/lib/jvm/java-17-openjdk-amd64")
+    self.assertIsNotNone(kwargs["env"])
+    if Path("/usr/lib/jvm/java-17-openjdk-amd64/bin/java").is_file(): self.assertEqual(kwargs["env"]["JAVA_HOME"],"/usr/lib/jvm/java-17-openjdk-amd64")
     listed=self.client.get("/api/worlds",headers=self.h).json["worlds"]
     self.assertEqual(next(w for w in listed if w["id"]==world_id)["server_type"],"forge")
   finally: self.app.PAPER.pop(world_id,None)
