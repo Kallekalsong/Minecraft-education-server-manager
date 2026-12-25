@@ -34,6 +34,12 @@ Create worlds with separate Java and Bedrock ports, game mode, difficulty and se
 
 World data is stored in /var/lib/blockpilot/worlds. Paper JAR, EduGeyser JAR, config and key are stored in /var/lib/blockpilot/jars. Back up this directory.
 
+## Player management
+
+Open a world's control dialog and choose **Players** to view the roster derived from Paper join/leave events and the `list` command. The manager supports exact Paper usernames, including Floodgate's `+` prefix, and sends a fixed set of validated actions: kick, ban/pardon, whitelist, OP/de-OP, heal, feed, game mode and private message. Kill and clear-inventory actions require an extra confirmation. BlockPilot reports that a command was sent; the Paper console remains the source of truth for whether the server accepted it.
+
+This preview does not yet expose UUID, health, hunger, ping, location or world details. The current roster/history is in memory and is cleared if BlockPilot restarts.
+
 ## Plugin management
 
 Open a world's control dialog and choose **Install plugin** or **Manage plugins**. Uploads are limited to 100 MB, must be valid JAR/ZIP archives with a Paper `plugin.yml` or `paper-plugin.yml` descriptor containing `name`, `main` and `version`, and cannot overwrite an existing file. Plugins can be removed only while Paper and EduGeyser are stopped. BlockPilot does not verify the publisher or prove version compatibility; plugin code runs with the Minecraft server process's permissions. Only upload JARs from sources you trust.
