@@ -201,6 +201,32 @@ class Tests(unittest.TestCase):
     listed=self.client.get("/api/worlds",headers=self.h).json["worlds"]
     self.assertEqual(next(w for w in listed if w["id"]==world_id)["server_type"],"forge")
   finally: self.app.PAPER.pop(world_id,None)
+ def test_forge_console_command_and_graceful_stop(self):
+  world_id="forge-console-test"
+  root=Path(self.tmp.name)/"worlds"/world_id
+  root.mkdir(parents=True,exist_ok=True)
+  (root/"run.sh").write_text("#!/bin/bash\\necho forge\\n")
+  (root/"eula.txt").write_text("eula=true\\n")
+  (root/"blockpilot.json").write_text(json.dumps({"name":"Forge Console","type":"forge","port":25791,"bedrock_port":19191,"eula_accepted":True,"created":"2026-01-02"}))
+  class FakeProc:
+   def __init__(self): self.stdin=io.StringIO(); self.stdout=io.StringIO()
+   def poll(self): return None
+  fake=FakeProc()
+  from unittest.mock import patch
+  try:
+   with patch.object(self.app,"port_free",return_value=True), patch.object(self.app.subprocess,"Popen",return_value=fake):
+    started=self.client.post(f"/api/worlds/{world_id}/start",headers=self.h)
+    self.assertEqual(started.status_code,200,started.json)
+    command=self.client.post(f"/api/worlds/{world_id}/command",headers=self.h,json={"command":"list"})
+    self.assertEqual(command.status_code,200,command.json)
+    stopped=self.client.post(f"/api/worlds/{world_id}/stop",headers=self.h)
+    self.assertEqual(stopped.status_code,200,stopped.json)
+    self.assertIn("list\\nstop\\n",fake.stdin.getvalue())
+    self.assertIn("server graceful",stopped.json["message"])
+  finally:
+   self.app.PAPER.pop(world_id,None)
+   import shutil
+   shutil.rmtree(root,ignore_errors=True)
  def test_start_requires_paper(self):
   w=self.create("No Paper",25686).json["world"]
   (self.app.JARS/"paper.jar").unlink(missing_ok=True)
