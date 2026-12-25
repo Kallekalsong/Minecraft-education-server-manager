@@ -11,6 +11,8 @@ class Tests(unittest.TestCase):
  def create(self,name,port):
   return self.client.post("/api/worlds",headers=self.h,json={"name":name,"port":port,"bedrock_port":19132+(port-25671)})
  def test_health(self): self.assertEqual(self.client.get("/api/health").status_code,200)
+ def test_new_install_binds_to_localhost_by_default(self):
+  self.assertEqual(self.app.CFG["listen_host"],"127.0.0.1")
  def test_auth(self): self.assertEqual(self.client.get("/api/worlds").status_code,401)
  def test_create_world(self):
   r=self.create("Test World",25671); self.assertEqual(r.status_code,201,r.json)
