@@ -41,7 +41,7 @@ async function startBridge(w){try{let d=await api("/api/worlds/"+w.id+"/bridge/s
 async function stop(w){try{let d=await api("/api/worlds/"+w.id+"/stop",{method:"POST"});toast(d.message);refresh()}catch(e){toast(e.message)}}
 function open(w){active=w;$("#title").textContent=w.name;$("#info").textContent="Port "+w.port+" · "+(w.running?"Running":"Stopped");$("#modal").classList.remove("hidden");actions();logs();if(poll)clearInterval(poll);poll=setInterval(logs,1800)}
 function close(){active=null;$("#modal").classList.add("hidden");if(poll)clearInterval(poll)}
-function actions(){let a=$("#actions");a.replaceChildren();let add=(t,fn,c="action")=>{let b=document.createElement("button");b.className=c;b.textContent=t;b.onclick=fn;a.append(b)};if(active.running||active.bridge_running)add("Stop safely",()=>stop(active),"action stop");else add("Start world",()=>start(active));if(active.running&&!active.bridge_running)add("Start Education bridge",()=>startBridge(active));add("Install plugin",pluginPicker);add("Delete world",del,"action ghost")}
+function actions(){let a=$("#actions");a.replaceChildren();let add=(t,fn,c="action")=>{let b=document.createElement("button");b.className=c;b.textContent=t;b.onclick=fn;a.append(b)};if(active.running||active.bridge_running)add("Stop safely",()=>stop(active),"action stop");else add("Start world",()=>start(active));if(active.running&&!active.bridge_running)add("Start Education bridge",()=>startBridge(active));add("Install plugin",pluginPicker);add("Manage plugins",loadPlugins,"action ghost");add("Delete world",del,"action ghost")}
 async function logs(){if(!active)return;try{let d=await api("/api/worlds/"+active.id+"/logs");let type=$("#logType").value;$("#console").textContent=(d[type]||[]).join("\n")||"No output yet.";$("#console").scrollTop=$("#console").scrollHeight;let w=(await api("/api/worlds")).worlds.find(x=>x.id===active.id);if(w){active=w;actions();$("#info").textContent="Java "+w.port+" · Education "+w.bedrock_port+" · "+(w.running?"Running":"Stopped")}}catch(e){toast(e.message)}}
 $("#close").onclick=close;$("#modal").onclick=e=>{if(e.target.id==="modal")close()};
 $("#cmdForm").onsubmit=async e=>{e.preventDefault();if(!active)return;let input=$("#cmd"),command=input.value.trim();if(!command)return;try{await api("/api/worlds/"+active.id+"/command",{method:"POST",body:JSON.stringify({command})});input.value=""}catch(err){toast(err.message)}};
@@ -101,7 +101,22 @@ async function deleteBackup(id,bid){
  catch(e){toast(e.message)}
 }
 
-function pluginPicker(){let i=document.createElement("input");i.type="file";i.accept=".jar";i.onchange=async()=>{let f=i.files[0];if(!f||!active)return;let d=new FormData();d.append("file",f);try{let r=await api("/api/worlds/"+active.id+"/plugins",{method:"POST",body:d});toast(r.message)}catch(e){toast(e.message)}};i.click()}
+function pluginPicker(){if(!confirm("Plugin JARs execute code with Minecraft server permissions. Only upload plugins from sources you trust. Continue?"))return;let i=document.createElement("input");i.type="file";i.accept=".jar";i.onchange=async()=>{let f=i.files[0];if(!f||!active)return;let d=new FormData();d.append("file",f);try{let r=await api("/api/worlds/"+active.id+"/plugins",{method:"POST",body:d});toast(r.message);loadPlugins()}catch(e){toast(e.message)}};i.click()}
+async function loadPlugins(){
+ if(!active)return;let panel=$("#pluginPanel"),list=$("#pluginList");panel.classList.remove("hidden");list.replaceChildren();
+ try{
+  let d=await api("/api/worlds/"+active.id+"/plugins");
+  if(!d.plugins.length){let empty=document.createElement("div");empty.className="empty";empty.textContent="No plugin JARs installed.";list.append(empty);return}
+  d.plugins.forEach(p=>{
+   let row=document.createElement("div");row.className="pluginRow";
+   let info=document.createElement("div"),name=document.createElement("strong"),meta=document.createElement("small");
+   name.textContent=p.name;meta.textContent=formatBytes(p.size)+" · "+new Date(p.modified).toLocaleString();info.append(name,meta);
+   let remove=document.createElement("button");remove.className="action stop";remove.textContent="Remove";remove.onclick=async()=>{if(!confirm("Remove "+p.name+"? The world must be stopped."))return;try{await api("/api/worlds/"+active.id+"/plugins/"+encodeURIComponent(p.name),{method:"DELETE",body:JSON.stringify({confirm:p.name})});toast("Plugin removed");loadPlugins()}catch(e){toast(e.message)}};
+   row.append(info,remove);list.append(row);
+  });
+ }catch(e){let empty=document.createElement("div");empty.className="empty";empty.textContent=e.message;list.append(empty)}
+}
+$("#refreshPlugins").onclick=loadPlugins;
 async function del(){if(!active||!confirm("Permanently delete "+active.name+" and all its world files?"))return;try{await api("/api/worlds/"+active.id,{method:"DELETE",body:JSON.stringify({confirm:active.id})});toast("World deleted");close();refresh()}catch(e){toast(e.message)}}
 async function download(w){try{let r=await fetch("/api/worlds/"+w.id+"/download",{headers:{"X-BlockPilot-Token":token}});if(!r.ok)throw Error("Download failed ("+r.status+")");let blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=w.id+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);toast("World download started")}catch(e){toast(e.message)}}
 auth().then(()=>{refresh();setInterval(()=>{if(!document.hidden)refresh()},5000)}).catch(e=>toast(e.message));
