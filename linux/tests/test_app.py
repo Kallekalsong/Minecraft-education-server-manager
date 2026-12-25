@@ -23,6 +23,10 @@ class Tests(unittest.TestCase):
  def test_initial_setup_and_account_security(self):
   self.assertTrue(self.initial_status["setup_required"])
   self.assertEqual(self.setup_response.status_code,200)
+  stored=json.loads((Path(self.tmp.name)/"auth.json").read_text())
+  self.assertNotIn("password",stored)
+  self.assertNotEqual(stored["password_hash"],"correct-horse-battery")
+  self.assertEqual((Path(self.tmp.name)/"session.key").stat().st_size,64)
   self.assertEqual(self.setup_client.post("/api/auth/setup",json={"username":"second","password":"another-long-password"}).status_code,409)
  def test_invalid_setup_credentials(self):
   from unittest.mock import patch
@@ -34,6 +38,13 @@ class Tests(unittest.TestCase):
  def test_login_rejects_wrong_password(self):
   client=self.app.app.test_client()
   self.assertEqual(client.post("/api/auth/login",json={"username":"admin","password":"wrong-password"}).status_code,401)
+ def test_login_rate_limit(self):
+  client=self.app.app.test_client()
+  ip="198.51.100.7"
+  for _ in range(5):
+   self.assertEqual(client.post("/api/auth/login",json={"username":"admin","password":"wrong-password"},environ_base={"REMOTE_ADDR":ip}).status_code,401)
+  self.assertEqual(client.post("/api/auth/login",json={"username":"admin","password":"wrong-password"},environ_base={"REMOTE_ADDR":ip}).status_code,429)
+  self.app.LOGIN_ATTEMPTS.pop(ip,None)
  def test_logout_revokes_session(self):
   client=self.app.app.test_client()
   login=client.post("/api/auth/login",json={"username":"admin","password":"correct-horse-battery"}).json
