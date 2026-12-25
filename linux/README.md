@@ -11,7 +11,7 @@ Hosted Ubuntu control panel for multiple Minecraft Education-compatible worlds u
    cd linux
    sudo bash install.sh
    ```
-4. Open http://UBUNTU-IP:8765 and enter the secret token printed by the installer. Use a trusted LAN or Tailscale connection only.
+4. Open `http://127.0.0.1:8765` on the Ubuntu host and enter the secret token printed by the installer. New installations bind to localhost only. To enable LAN/Tailscale access deliberately, edit `/var/lib/blockpilot/config.json`, set `"listen_host": "0.0.0.0"`, and restart with `sudo systemctl restart blockpilot`. Restrict access with your firewall to trusted devices; never port-forward the panel.
 
 The installer creates an unprivileged blockpilot service account, Python virtual environment and systemd service. Persistent data lives in /var/lib/blockpilot. It does not modify existing Docker services or firewall rules.
 
@@ -44,7 +44,8 @@ sudo systemctl restart blockpilot
 
 ## Security and preview status
 
-- Keep the access token secret. Use trusted LAN/Tailscale only. Never port-forward port 8765.
+- New installations bind the panel to localhost. Remote access requires an explicit `listen_host` change.
+- Keep the access token secret. If remote access is enabled, use trusted LAN/Tailscale only. Never port-forward port 8765.
 - The panel runs as an unprivileged account and can write only to its data directory.
 - Paper binds to loopback; Bedrock clients connect through EduGeyser.
 - Java heap is currently fixed at 1G–2G per world.
