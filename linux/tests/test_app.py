@@ -28,6 +28,8 @@ class Tests(unittest.TestCase):
   self.assertNotIn("password",stored)
   self.assertNotEqual(stored["password_hash"],"correct-horse-battery")
   self.assertEqual((Path(self.tmp.name)/"session.key").stat().st_size,64)
+  self.assertEqual((Path(self.tmp.name)/"session.key").stat().st_mode & 0o777,0o600)
+  self.assertEqual((Path(self.tmp.name)/"auth.json").stat().st_mode & 0o777,0o600)
   self.assertFalse((Path(self.tmp.name)/"setup.key").exists())
   self.assertEqual(self.setup_client.post("/api/auth/setup",json={"setup_code":self.setup_code,"username":"second","password":"another-long-password"}).status_code,409)
  def test_invalid_setup_credentials(self):
@@ -59,6 +61,11 @@ class Tests(unittest.TestCase):
   response=client.post("/api/auth/logout",headers={"X-CSRF-Token":login["csrf"]})
   self.assertEqual(response.status_code,200)
   self.assertEqual(client.get("/api/worlds").status_code,401)
+ def test_removed_account_invalidates_existing_session(self):
+  from unittest.mock import patch
+  with patch.object(self.app,"account",return_value=None):
+   response=self.client.get("/api/worlds")
+  self.assertEqual(response.status_code,401)
  def test_csrf_required_for_changes(self):
   client=self.app.app.test_client()
   self.assertEqual(client.post("/api/worlds",json={"name":"No CSRF","port":25701,"bedrock_port":19132}).status_code,401)
