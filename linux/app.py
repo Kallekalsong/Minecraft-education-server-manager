@@ -189,7 +189,7 @@ def addlog(slug,line,bridge=False):
     entry["last_seen"]=now
     if event=="joined": online.add(name)
     else: online.discard(name)
-   listed=re.search(r"There are \\d+ of a max of \\d+ players online:\\s*(.*)$",clean)
+   listed=re.search(r"There are \d+ of a max of \d+ players online:\s*(.*)$",clean)
    if listed:
     names=[n.strip() for n in listed.group(1).split(",") if n.strip()]
     online=PLAYERS.setdefault(slug,set()); online.clear(); online.update(names)
