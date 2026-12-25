@@ -33,7 +33,15 @@ UMask=0027
 [Install]
 WantedBy=multi-user.target
 EOF
+if [[ ! -f "$DATA/auth.json" && ! -f "$DATA/setup.key" ]]; then
+  python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$DATA/setup.key"
+  chown blockpilot:blockpilot "$DATA/setup.key"; chmod 600 "$DATA/setup.key"
+fi
 systemctl daemon-reload; systemctl enable --now blockpilot
-echo "BlockPilot installed. Open http://$(hostname -I | awk '{print $1}'):8765 and create your administrator account."
+echo "BlockPilot installed. Open http://$(hostname -I | awk '{print $1}'):8765."
+if [[ ! -f "$DATA/auth.json" && -f "$DATA/setup.key" ]]; then
+  echo "ONE-TIME ADMIN SETUP CODE (enter this on first visit):"
+  cat "$DATA/setup.key"
+fi
 echo "Logs: sudo journalctl -u blockpilot -f"
 echo "Restrict TCP 8765 to trusted LAN/Tailscale; never port-forward it."
