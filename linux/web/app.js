@@ -10,6 +10,8 @@ async function auth(){
  $("#authPasswordLabel").firstChild.textContent=authMode==="setup"?"Administrator password":"Password";
  $("#authPassword").autocomplete=authMode==="setup"?"new-password":"current-password";
  $("#authPassword").placeholder=authMode==="setup"?"At least 12 characters":"Administrator password";
+ $("#bootstrapTokenLabel").classList.toggle("hidden",authMode!=="setup");
+ $("#bootstrapToken").required=authMode==="setup";
  $("#authSubmit").textContent=authMode==="setup"?"Create administrator password":"Sign in";
  $("#authGate").classList.remove("hidden");
  return new Promise(resolve=>{authResolve=resolve});
@@ -18,9 +20,11 @@ $("#authForm").onsubmit=async e=>{
  e.preventDefault();let password=$("#authPassword").value;
  try{
   let endpoint=authMode==="setup"?"/api/auth/setup":"/api/auth/login";
-  let r=await fetch(endpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})});
+  let headers={"Content-Type":"application/json"};
+  if(authMode==="setup")headers["X-BlockPilot-Token"]=$("#bootstrapToken").value.trim();
+  let r=await fetch(endpoint,{method:"POST",credentials:"same-origin",headers,body:JSON.stringify({password})});
   let d=await r.json().catch(()=>({error:"Bad response"}));if(!r.ok)throw Error(d.error||r.statusText);
-  csrfToken=d.csrf||"";$("#authPassword").value="";$("#authGate").classList.add("hidden");toast(authMode==="setup"?"Administrator account created":"Signed in");
+  csrfToken=d.csrf||"";token="";$("#authPassword").value="";$("#bootstrapToken").value="";$("#authGate").classList.add("hidden");toast(authMode==="setup"?"Administrator account created":"Signed in");
   if(authResolve){authResolve();authResolve=null}
  }catch(err){toast(err.message)}
 };
