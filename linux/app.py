@@ -353,7 +353,7 @@ def refresh_players(slug):
  p=PAPER.get(slug)
  if not p or p.poll() is not None: return jsonify(error="Paper is not running."),409
  if p.stdin is None: return jsonify(error="Console access is unavailable after a BlockPilot restart. Restart this instance to refresh its player list."),409
- p.stdin.write("list\\n"); p.stdin.flush()
+ p.stdin.write("list\n"); p.stdin.flush()
  return jsonify(ok=True,message="Player list refresh requested.")
 
 @app.post("/api/worlds/<slug>/players/action")
