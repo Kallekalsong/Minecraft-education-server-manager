@@ -369,6 +369,8 @@ def get_settings(slug):
  props=read_properties(p/"server.properties")
  return jsonify(settings={
   "name":m.get("name",""),"port":m.get("port"),"bedrock_port":m.get("bedrock_port"),
+  "memory_min_mb":m.get("memory_min_mb",1024),"memory_max_mb":m.get("memory_max_mb",2048),
+  "total_memory_mb":system_memory_mb()[0],"available_memory_mb":system_memory_mb()[1],
   "gamemode":props.get("gamemode",m.get("gamemode","survival")),
   "difficulty":props.get("difficulty",m.get("difficulty","normal")),
   "seed":props.get("level-seed",m.get("seed","")),
@@ -390,6 +392,15 @@ def update_settings(slug):
  name=str(d.get("name",m.get("name",""))).strip()
  if not NAME.fullmatch(name): return jsonify(error="Server name must be 1–32 letters, numbers, spaces, _ or -."),400
  meta_updates["name"]=name
+ try:
+  memory_min=int(d.get("memory_min_mb",m.get("memory_min_mb",1024)))
+  memory_max=int(d.get("memory_max_mb",m.get("memory_max_mb",2048)))
+ except (TypeError,ValueError): return jsonify(error="Memory allocation must be a whole number of megabytes."),400
+ total_memory,_=system_memory_mb()
+ if memory_min<512 or memory_max<memory_min or memory_max>min(32768,int(total_memory*.9)): return jsonify(error="Choose at least 512 MB minimum, a maximum no smaller than minimum, and stay below 90% of host RAM."),400
+ other_memory=sum(int(w.get("memory_max_mb",2048)) for w in worlds() if w["id"]!=slug and w["running"])
+ if other_memory+memory_max>int(total_memory*.9): return jsonify(error="This allocation would exceed 90% of host RAM across running instances."),409
+ meta_updates["memory_min_mb"]=memory_min; meta_updates["memory_max_mb"]=memory_max
  for key,meta_key,default in (("port","port",m["port"]),("bedrock_port","bedrock_port",m["bedrock_port"])):
   try: value=int(d.get(key,default))
   except (TypeError,ValueError): return jsonify(error=f"{key} must be a number."),400
