@@ -148,6 +148,7 @@ class Tests(unittest.TestCase):
    self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"op","player":"Steve\nstop"}).status_code,400)
    self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"ban","player":"Steve","reason":"bad\nreason"}).status_code,400)
    self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"gamemode","player":"Steve","gamemode":"invalid"}).status_code,400)
+   self.assertEqual(self.client.post(endpoint,headers=self.h,json={"action":"private_message","player":"Steve","message":"hi"+chr(10)+"stop"}).status_code,400)
   finally: self.app.PAPER.pop(slug,None)
  def test_command_validation(self):
   w=self.create("Command Test",25683).json["world"]
