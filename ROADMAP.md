@@ -8,7 +8,8 @@ This roadmap describes the gap between the current repository and the intended m
 - [x] Graceful process shutdown when the service stops.
 - [x] Persist process identity and recover surviving Linux Minecraft processes safely.
 - [ ] Reconnect interactive console and persistent log streams after BlockPilot restarts.
-- [ ] Add consistent, verified backups and restore safeguards.
+- [x] Add offline backups, private-key exclusion, guarded restore and automatic safety snapshots.
+- [ ] Add scheduled backup policies and retention management.
 - [ ] Validate plugin uploads, config edits and world import paths.
 - [x] Add service bind-address setup with local-only default for new installs.
 
