@@ -36,7 +36,11 @@ def setup_code_valid(value):
  except FileNotFoundError: return False
  return bool(expected and isinstance(value,str) and len(value)==len(expected) and secrets.compare_digest(value,expected))
 def save_account(data):
- tmp=AUTHFILE.with_suffix(".tmp"); tmp.write_text(json.dumps(data,indent=2)); tmp.chmod(0o600); tmp.replace(AUTHFILE)
+ tmp=ROOT/(".auth-"+secrets.token_hex(8)+".tmp")
+ try:
+  create_private_file(tmp,json.dumps(data,indent=2))
+  os.replace(tmp,AUTHFILE)
+ finally: tmp.unlink(missing_ok=True)
 @app.after_request
 def security_headers(response):
  response.headers["X-Content-Type-Options"]="nosniff"
