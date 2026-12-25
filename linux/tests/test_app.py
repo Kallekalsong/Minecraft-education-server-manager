@@ -198,6 +198,7 @@ class Tests(unittest.TestCase):
     self.assertEqual(kwargs["cwd"],root)
     self.assertEqual(kwargs["env"]["JAVA_HOME"],"/usr/lib/jvm/java-17-openjdk-amd64")
     listed=self.client.get("/api/worlds",headers=self.h).json["worlds"]
+    self.assertEqual(next(w for w in listed if w["id"]==world_id)["server_type"],"forge")
   finally: self.app.PAPER.pop(world_id,None)
  def test_start_requires_paper(self):
   w=self.create("No Paper",25686).json["world"]
