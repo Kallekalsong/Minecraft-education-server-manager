@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 from flask import Flask,request,jsonify,send_from_directory,send_file,session
 ROOT=Path(os.environ.get("BLOCKPILOT_HOME","/var/lib/blockpilot")).resolve(); WORLDS=ROOT/"worlds"; JARS=ROOT/"jars"; WEB=Path(__file__).parent/"web"
-for p in (ROOT,WORLDS,JARS): p.mkdir(parents=True,exist_ok=True)
+for p in (ROOT,WORLDS,JARS): p.mkdir(parents=True,exist_ok=True); p.chmod(0o750)
 AUTHFILE=ROOT/"auth.json"; KEYFILE=ROOT/"session.key"; SETUPFILE=ROOT/"setup.key"
 def create_private_file(path,value):
  try: fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0),0o600)
@@ -15,6 +15,7 @@ create_private_file(KEYFILE,secrets.token_hex(32))
 KEYFILE.chmod(0o600)
 if not AUTHFILE.exists(): create_private_file(SETUPFILE,secrets.token_urlsafe(32))
 if SETUPFILE.exists(): SETUPFILE.chmod(0o600)
+if AUTHFILE.exists(): AUTHFILE.chmod(0o600)
 app=Flask(__name__,static_folder=None); app.secret_key=KEYFILE.read_text().strip()
 if len(app.secret_key)<64: raise RuntimeError("BlockPilot session key is invalid; preserve a 64-character session.key.")
 app.config.update(MAX_CONTENT_LENGTH=512*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Strict",SESSION_COOKIE_SECURE=os.environ.get("BLOCKPILOT_COOKIE_SECURE","0")=="1",PERMANENT_SESSION_LIFETIME=43200,SESSION_REFRESH_EACH_REQUEST=False,SESSION_COOKIE_NAME="blockpilot_session")
