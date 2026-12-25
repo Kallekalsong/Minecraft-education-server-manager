@@ -127,7 +127,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(self.client.get("/api/worlds/invalid!/logs",headers=self.h).status_code,400)
  def test_server_settings_validation_and_unknown_key_preservation(self):
   w=self.create("Settings Test",25698).json["world"]; p=self.app.folder(w["id"])
-  props=p/"server.properties"; props.write_text(props.read_text()+"# user setting\\ncustom-plugin-setting=keep-me\\n")
+  props=p/"server.properties"; props.write_text(props.read_text()+"# user setting"+chr(10)+"custom-plugin-setting=keep-me"+chr(10))
   initial=self.client.get(f"/api/worlds/{w['id']}/settings",headers=self.h)
   self.assertEqual(initial.status_code,200)
   payload={"name":"Updated World","port":25710,"bedrock_port":19210,"gamemode":"creative","difficulty":"hard","seed":"Seed_123","max_players":50,"view_distance":12,"simulation_distance":10,"pvp":False,"allow_flight":True,"spawn_monsters":False,"command_blocks":False}
