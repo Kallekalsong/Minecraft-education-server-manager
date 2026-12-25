@@ -37,7 +37,7 @@ This documents the current Linux preview API. It is not yet the versioned shared
 | GET | `/api/worlds/{id}/download` | Download a world/instance ZIP without private keys |
 | DELETE | `/api/worlds/{id}` | Delete a stopped instance; JSON confirmation must equal its ID |
 
-World creation JSON fields currently supported: `name`, `port`, `bedrock_port`, `gamemode`, `difficulty`, and `seed`.
+World creation JSON fields currently supported: `name`, `port`, `bedrock_port`, `gamemode`, `difficulty`, `seed`, `memory_min_mb` and `memory_max_mb`. Defaults are selected from host RAM; allocations are validated against a 90% host-memory ceiling.
 
 ## Shared assets
 
