@@ -61,9 +61,11 @@ class RecoveredProcess:
  def kill(self): self.send_signal(signal.SIGKILL)
 
 def save_runtime(slug,kind,proc):
+ pid=getattr(proc,"pid",None)
+ if not isinstance(pid,int): return
  try: p,m=meta(slug)
  except Exception: return
- m[kind+"_pid"]=proc.pid; m[kind+"_start_ticks"]=proc_start_ticks(proc.pid)
+ m[kind+"_pid"]=pid; m[kind+"_start_ticks"]=proc_start_ticks(pid)
  tmp=p/"blockpilot.json.tmp"; tmp.write_text(json.dumps(m,indent=2)); tmp.replace(p/"blockpilot.json")
 
 def clear_runtime(slug,kind,pid=None):
