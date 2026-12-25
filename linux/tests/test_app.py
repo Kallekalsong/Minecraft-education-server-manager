@@ -10,6 +10,11 @@ class Tests(unittest.TestCase):
  def tearDownClass(c): c.tmp.cleanup()
  def create(self,name,port):
   return self.client.post("/api/worlds",headers=self.h,json={"name":name,"port":port,"bedrock_port":19132+(port-25671)})
+ def plugin_jar(self):
+  import zipfile
+  b=io.BytesIO()
+  with zipfile.ZipFile(b,"w") as z: z.writestr("plugin.yml","name: TestPlugin\\nversion: 1.0\\nmain: test.Plugin")
+  return b.getvalue()
  def test_health(self): self.assertEqual(self.client.get("/api/health").status_code,200)
  def test_new_install_binds_to_localhost_by_default(self):
   self.assertEqual(self.app.CFG["listen_host"],"127.0.0.1")
@@ -127,7 +132,7 @@ class Tests(unittest.TestCase):
  def test_plugin_upload_and_duplicate(self):
   w=self.create("Plugin Test",25684).json["world"]
   endpoint=f"/api/worlds/{w['id']}/plugins"
-  r=self.client.post(endpoint,headers=self.h,data={"file":(io.BytesIO(b"plugin"),"floodgate.jar")},content_type="multipart/form-data")
+  r=self.client.post(endpoint,headers=self.h,data={"file":(io.BytesIO(self.plugin_jar()),"floodgate.jar")},content_type="multipart/form-data")
   self.assertEqual(r.status_code,200,r.json)
   r=self.client.post(endpoint,headers=self.h,data={"file":(io.BytesIO(b"plugin"),"floodgate.jar")},content_type="multipart/form-data")
   self.assertEqual(r.status_code,409)
@@ -135,6 +140,17 @@ class Tests(unittest.TestCase):
   w=self.create("Bad Plugin",25685).json["world"]
   r=self.client.post(f"/api/worlds/{w['id']}/plugins",headers=self.h,data={"file":(io.BytesIO(b"x"),"plugin.txt")},content_type="multipart/form-data")
   self.assertEqual(r.status_code,400)
+  r=self.client.post(f"/api/worlds/{w['id']}/plugins",headers=self.h,data={"file":(io.BytesIO(b"not-a-jar"),"fake.jar")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,400)
+ def test_plugin_inventory_and_confirmed_removal(self):
+  w=self.create("Plugin Inventory",25696).json["world"]; endpoint=f"/api/worlds/{w['id']}/plugins"
+  r=self.client.post(endpoint,headers=self.h,data={"file":(io.BytesIO(self.plugin_jar()),"demo-plugin.jar")},content_type="multipart/form-data")
+  self.assertEqual(r.status_code,200,r.json)
+  listing=self.client.get(endpoint,headers=self.h)
+  self.assertEqual(listing.status_code,200); self.assertEqual(listing.json["plugins"][0]["name"],"demo-plugin.jar")
+  self.assertEqual(self.client.delete(endpoint+"/demo-plugin.jar",headers=self.h,json={"confirm":"wrong"}).status_code,400)
+  self.assertEqual(self.client.delete(endpoint+"/demo-plugin.jar",headers=self.h,json={"confirm":"demo-plugin.jar"}).status_code,200)
+  self.assertEqual(self.client.get(endpoint,headers=self.h).json["plugins"],[])
  def test_asset_upload_validation(self):
   r=self.client.post("/api/assets/not-real",headers=self.h)
   self.assertEqual(r.status_code,404)
