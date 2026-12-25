@@ -44,6 +44,7 @@ def security_headers(response):
  response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
  response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=()"
  response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+ if request.path.startswith("/api/"): response.headers["Cache-Control"]="no-store"
  if app.config["SESSION_COOKIE_SECURE"]: response.headers["Strict-Transport-Security"]="max-age=31536000"
  return response
 @app.before_request
