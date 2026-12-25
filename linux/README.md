@@ -34,6 +34,10 @@ Create worlds with separate Java and Bedrock ports, game mode, difficulty and se
 
 World data is stored in /var/lib/blockpilot/worlds. Paper JAR, EduGeyser JAR, config and key are stored in /var/lib/blockpilot/jars. Back up this directory.
 
+## Plugin management
+
+Open a world's control dialog and choose **Install plugin** or **Manage plugins**. Uploads are limited to 100 MB, must be valid JAR/ZIP archives with a Paper `plugin.yml` or `paper-plugin.yml` descriptor containing `name`, `main` and `version`, and cannot overwrite an existing file. Plugins can be removed only while Paper and EduGeyser are stopped. BlockPilot does not verify the publisher or prove version compatibility; plugin code runs with the Minecraft server process's permissions. Only upload JARs from sources you trust.
+
 ## Backups and restore
 
 Open **Backups & restore** in the web panel, choose a world and create a snapshot. For consistency, the current implementation requires both Paper and EduGeyser to be stopped; it does not copy a world while files are changing. Backups are stored under `/var/lib/blockpilot/backups/<world-id>` and can be downloaded or deleted from the panel.
