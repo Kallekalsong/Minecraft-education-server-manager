@@ -176,6 +176,31 @@ class Tests(unittest.TestCase):
   finally:
    self.app.PAPER.pop(w["id"],None)
    (self.app.JARS/"paper.jar").unlink(missing_ok=True)
+ def test_forge_world_start_uses_run_script_and_java17(self):
+  world_id="minecraft-earth"
+  root=Path(self.tmp.name)/"worlds"/world_id
+  root.mkdir(parents=True,exist_ok=True)
+  (root/"run.sh").write_text("#!/bin/bash"+chr(10)+"echo forge"+chr(10))
+  (root/"eula.txt").write_text("# accepted"+chr(10)+"eula=true"+chr(10))
+  (root/"blockpilot.json").write_text(json.dumps({"name":"Minecraft Earth","type":"forge","port":25565,"bedrock_port":19132,"gamemode":"survival","eula_accepted":True,"created":"2026-01-01"}))
+  class FakeProc:
+   def __init__(self): self.stdin=io.StringIO(); self.stdout=io.StringIO()
+   def poll(self): return None
+  fake=FakeProc()
+  from unittest.mock import patch
+  try:
+   with patch.object(self.app,"port_free",return_value=True), patch.object(self.app.subprocess,"Popen",return_value=fake) as popen:
+    r=self.client.post(f"/api/worlds/{world_id}/start",headers=self.h)
+    self.assertEqual(r.status_code,200,r.json)
+    self.assertEqual(r.json["server_type"],"forge")
+    args,kwargs=popen.call_args
+    self.assertEqual(args[0],["/bin/bash","./run.sh","--nogui"])
+    self.assertEqual(kwargs["cwd"],root)
+    self.assertIsNotNone(kwargs["env"])
+    if Path("/usr/lib/jvm/java-17-openjdk-amd64/bin/java").is_file(): self.assertEqual(kwargs["env"]["JAVA_HOME"],"/usr/lib/jvm/java-17-openjdk-amd64")
+    listed=self.client.get("/api/worlds",headers=self.h).json["worlds"]
+    self.assertEqual(next(w for w in listed if w["id"]==world_id)["server_type"],"forge")
+  finally: self.app.PAPER.pop(world_id,None)
  def test_start_requires_paper(self):
   w=self.create("No Paper",25686).json["world"]
   (self.app.JARS/"paper.jar").unlink(missing_ok=True)

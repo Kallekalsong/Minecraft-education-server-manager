@@ -131,8 +131,9 @@ def worlds():
  out=[]
  for f in WORLDS.glob("*/blockpilot.json"):
   try:
-   d=json.loads(f.read_text()); slug=f.parent.name
-   out.append({**d,"id":slug,"running":alive(PAPER,slug),"bridge_running":alive(BRIDGE,slug)})
+   d=json.loads(f.read_text()); slug=f.parent.name; root=f.parent
+   forge=d.get("type")=="forge" or (root/"run.sh").is_file()
+   out.append({**d,"id":slug,"server_type":"forge" if forge else "paper","running":alive(PAPER,slug),"bridge_running":alive(BRIDGE,slug)})
   except Exception: pass
  return sorted(out,key=lambda x:x.get("created",""))
 def addlog(slug,line,bridge=False):
@@ -234,19 +235,37 @@ def wait_then_bridge(slug,port):
 def start(slug):
  try: p,m=meta(slug)
  except Exception: return jsonify(error="World not found."),404
+ forge=m.get("type")=="forge" or (p/"run.sh").is_file()
  with LOCK:
-  if alive(PAPER,slug): return jsonify(error="Paper is already running."),409
-  if not (JARS/"paper.jar").is_file(): return jsonify(error="Upload paper.jar in Settings first."),409
-  if not m.get("eula_accepted") or (p/"eula.txt").read_text().strip()!="eula=true": return jsonify(error="Accept the Minecraft EULA for this world first."),409
-  # Seed Floodgate with the matching key before Paper loads its plugin.
-  if (JARS/"key.pem").is_file():
-   floodgate=p/"plugins"/"floodgate"; floodgate.mkdir(parents=True,exist_ok=True); shutil.copy2(JARS/"key.pem",floodgate/"key.pem")
-  if not port_free(m["port"],host="127.0.0.1"): return jsonify(error=f"Java port {m['port']} is already in use."),409
-  try: proc=subprocess.Popen([os.environ.get("BLOCKPILOT_JAVA","java"),"-Xms1G","-Xmx2G","-jar",str(JARS/"paper.jar"),"--nogui"],cwd=p,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True)
-  except FileNotFoundError: return jsonify(error="Java not found. Install a runtime compatible with your Paper build."),409
-  except OSError as e: return jsonify(error=str(e)),500
-  PAPER[slug]=proc; threading.Thread(target=pump,args=(slug,proc),daemon=True).start(); threading.Thread(target=wait_then_bridge,args=(slug,m["port"]),daemon=True).start()
- return jsonify(ok=True,message="Paper starting. EduGeyser will start automatically when Paper is ready and bridge files are installed.")
+  if alive(PAPER,slug): return jsonify(error="Server is already running."),409
+  if not m.get("eula_accepted") or not (p/"eula.txt").is_file() or not any(line.strip().lower()=="eula=true" for line in (p/"eula.txt").read_text(errors="replace").splitlines()):
+   return jsonify(error="Accept the Minecraft EULA for this world first."),409
+  try: port=int(m["port"])
+  except (KeyError,TypeError,ValueError): return jsonify(error="World Java port is missing or invalid."),409
+  if not port_free(port,host="127.0.0.1"): return jsonify(error=f"Java port {port} is already in use."),409
+  try:
+   if forge:
+    run_script=p/"run.sh"
+    if not run_script.is_file(): return jsonify(error="Forge run.sh is missing from this world."),409
+    run_script.write_text(run_script.read_text(errors="replace").replace("\r\n","\n").replace("\r","\n"))
+    run_script.chmod(0o750)
+    launch_env=os.environ.copy()
+    java_home="/usr/lib/jvm/java-17-openjdk-amd64"
+    if Path(java_home,"bin","java").is_file():
+     launch_env["JAVA_HOME"]=java_home
+     launch_env["PATH"]=java_home+"/bin:"+launch_env.get("PATH","")
+    cmd=["/bin/bash","./run.sh","--nogui"]
+   else:
+    if not (JARS/"paper.jar").is_file(): return jsonify(error="Upload paper.jar in Settings first."),409
+    cmd=[os.environ.get("BLOCKPILOT_JAVA","java"),"-Xms1G","-Xmx2G","-jar",str(JARS/"paper.jar"),"--nogui"]
+    launch_env=None
+   proc=subprocess.Popen(cmd,cwd=p,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True,env=launch_env)
+  except FileNotFoundError: return jsonify(error="Required Java runtime or Forge launcher was not found."),409
+  except OSError as e: return jsonify(error=f"Could not start server: {e}"),500
+  PAPER[slug]=proc
+  threading.Thread(target=pump,args=(slug,proc),daemon=True).start()
+  if not forge: threading.Thread(target=wait_then_bridge,args=(slug,port),daemon=True).start()
+ return jsonify(ok=True,message=("Forge server starting with Java 17. Education bridge is managed separately through ViaProxy." if forge else "Paper starting. EduGeyser will start automatically when Paper is ready and bridge files are installed."),server_type="forge" if forge else "paper")
 @app.post("/api/worlds/<slug>/stop")
 def stop(slug):
  with LOCK:
