@@ -51,6 +51,8 @@ sudo systemctl restart blockpilot
 ## Security and preview status
 
 - New installations bind the panel to localhost. Remote access requires an explicit `listen_host` change.
+- The panel uses a password hash, 12-hour signed sessions, HttpOnly/SameSite cookies, CSRF checks and a basic login rate limit. Configure `secure_cookies: true` in `config.json` when the panel is served exclusively over HTTPS.
+- The installer API token remains a separate administrator-level bearer credential for API compatibility. Keep it secret; do not share it with ordinary panel users.
 - Keep the access token secret. If remote access is enabled, use trusted LAN/Tailscale only. Never port-forward port 8765.
 - The panel runs as an unprivileged account and can write only to its data directory.
 - Paper binds to loopback; Bedrock clients connect through EduGeyser.
