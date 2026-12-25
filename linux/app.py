@@ -226,7 +226,11 @@ def create():
  gm=d.get("gamemode") if d.get("gamemode") in ("survival","creative","adventure","spectator") else "survival"
  diff=d.get("difficulty") if d.get("difficulty") in ("peaceful","easy","normal","hard") else "normal"
  seed=str(d.get("seed",""))[:64]
- m={"name":name,"port":port,"bedrock_port":bedport,"gamemode":gm,"difficulty":diff,"seed":seed,"created":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"eula_accepted":False}
+ try: memory_min=int(d.get("memory_min_mb",1024)); memory_max=int(d.get("memory_max_mb",2048))
+ except (TypeError,ValueError): return jsonify(error="Memory allocation must be a whole number of megabytes."),400
+ total_memory,_=system_memory_mb()
+ if memory_min<512 or memory_max<memory_min or memory_max>min(32768,int(total_memory*.9)): return jsonify(error="Choose at least 512 MB minimum, a maximum no smaller than minimum, and stay below 90% of host RAM."),400
+ m={"name":name,"port":port,"bedrock_port":bedport,"gamemode":gm,"difficulty":diff,"seed":seed,"memory_min_mb":memory_min,"memory_max_mb":memory_max,"created":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"eula_accepted":False}
  (p/"blockpilot.json").write_text(json.dumps(m,indent=2)); (p/"eula.txt").write_text("eula=false\n")
  # Paper is loopback-only; Education clients enter through EduGeyser/Floodgate.
  props=["# Managed by BlockPilot",f"server-port={port}","server-ip=127.0.0.1",f"motd={name}","online-mode=false","enable-command-block=true",f"gamemode={gm}",f"difficulty={diff}","level-name=world",f"level-seed={seed}","view-distance=8","simulation-distance=6","max-players=20"]
@@ -302,7 +306,11 @@ def start(slug):
   if (JARS/"key.pem").is_file():
    floodgate=p/"plugins"/"floodgate"; floodgate.mkdir(parents=True,exist_ok=True); shutil.copy2(JARS/"key.pem",floodgate/"key.pem")
   if not port_free(m["port"],host="127.0.0.1"): return jsonify(error=f"Java port {m['port']} is already in use."),409
-  try: proc=subprocess.Popen([os.environ.get("BLOCKPILOT_JAVA","java"),"-Xms1G","-Xmx2G","-jar",str(JARS/"paper.jar"),"--nogui"],cwd=p,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True)
+  total_memory,_=system_memory_mb()
+  other_memory=sum(int(w.get("memory_max_mb",2048)) for w in worlds() if w["id"]!=slug and w["running"])
+  memory_min=int(m.get("memory_min_mb",1024)); memory_max=int(m.get("memory_max_mb",2048))
+  if other_memory+memory_max>int(total_memory*.9): return jsonify(error="Starting this world would allocate more than 90% of host RAM across running instances. Reduce another instance's memory allocation first."),409
+  try: proc=subprocess.Popen([os.environ.get("BLOCKPILOT_JAVA","java"),f"-Xms{memory_min}M",f"-Xmx{memory_max}M","-jar",str(JARS/"paper.jar"),"--nogui"],cwd=p,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,start_new_session=True)
   except FileNotFoundError: return jsonify(error="Java not found. Install a runtime compatible with your Paper build."),409
   except OSError as e: return jsonify(error=str(e)),500
   PAPER[slug]=proc; save_runtime(slug,"paper",proc); threading.Thread(target=pump,args=(slug,proc),daemon=True).start(); threading.Thread(target=wait_then_bridge,args=(slug,m["port"]),daemon=True).start()
@@ -335,6 +343,15 @@ def command(slug):
  if p.stdin is None: return jsonify(error="This server survived a BlockPilot restart. Stop it gracefully and start it again to restore interactive console access."),409
  p.stdin.write(cmd+"\n"); p.stdin.flush(); return jsonify(ok=True)
 PLAYER_NAME=re.compile(r"^\+?[A-Za-z0-9_]{1,16}$")
+
+def system_memory_mb():
+ try:
+  values={}
+  for line in Path("/proc/meminfo").read_text().splitlines():
+   if line.startswith(("MemTotal:","MemAvailable:")):
+    parts=line.split(); values[parts[0].rstrip(":")]=int(parts[1])//1024
+  return values.get("MemTotal",4096),values.get("MemAvailable",2048)
+ except (OSError,ValueError,IndexError): return 4096,2048
 
 def read_properties(path):
  out={}
