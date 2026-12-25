@@ -53,7 +53,8 @@ def auth_login():
  d=request.get_json(silent=True) or {}; username=str(d.get("username","")).strip(); password=d.get("password","")
  data=account()
  from werkzeug.security import check_password_hash
- valid=bool(data and secrets.compare_digest(username,data.get("username","")) and isinstance(password,str) and check_password_hash(data.get("password_hash",""),password))
+ try: valid=bool(data and secrets.compare_digest(username,data.get("username","")) and isinstance(password,str) and check_password_hash(data.get("password_hash",""),password))
+ except (ValueError,TypeError): valid=False
  if not valid:
   attempts.append(now); LOGIN_ATTEMPTS[ip]=attempts
   return jsonify(error="Incorrect username or password."),401
