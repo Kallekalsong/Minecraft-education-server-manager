@@ -225,7 +225,7 @@ def shutdown_all():
   for slug,proc in list(PAPER.items()):
    if proc and proc.poll() is None:
     try:
-     proc.stdin.write("stop\\n"); proc.stdin.flush()
+     proc.stdin.write("stop\n"); proc.stdin.flush()
      proc.wait(timeout=30)
     except Exception:
      try:
