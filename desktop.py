@@ -11,15 +11,9 @@ import time
 import urllib.request
 
 import webview
-from flask import send_file
 from werkzeug.serving import make_server
 
 import app as manager
-
-
-@manager.app.get("/desktop")
-def desktop_home():
-    return send_file(manager.RESOURCE_DIR / "desktop" / "home.html")
 
 
 def main() -> None:
