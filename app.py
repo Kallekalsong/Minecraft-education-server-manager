@@ -80,7 +80,7 @@ def static_files(path): return send_from_directory(RESOURCE_DIR/"docs",path)
 def health(): return jsonify(ok=True,version=APP_VERSION)
 @app.get("/api/session")
 def session():
-    if request.host not in ("127.0.0.1:8765","localhost:8765"): return jsonify(error="Local session only"),403
+    if request.remote_addr not in ("127.0.0.1","::1") or request.host.split(":",1)[0] not in ("127.0.0.1","localhost","[::1]"): return jsonify(error="Local session only"),403
     return jsonify(token=cfg["token"])
 
 PAPER_API="https://fill.papermc.io/v3"
