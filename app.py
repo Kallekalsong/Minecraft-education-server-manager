@@ -4,7 +4,7 @@ from queue import Queue, Empty
 from flask import Flask, request, jsonify, send_from_directory, send_file
 import requests
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 REPO = "Kallekalsong/Minecraft-education-server-manager"
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE))
@@ -86,7 +86,7 @@ def session():
     return jsonify(token=cfg["token"])
 
 PAPER_API="https://fill.papermc.io/v3"
-PAPER_UA="BlockPilot/1.1.0 (https://github.com/Kallekalsong/Minecraft-education-server-manager)"
+PAPER_UA="BlockPilot/1.2.0 (https://github.com/Kallekalsong/Minecraft-education-server-manager)"
 def paper_api_json(url):
     response=requests.get(url,headers={"User-Agent":PAPER_UA,"Accept":"application/json"},timeout=20)
     response.raise_for_status()
