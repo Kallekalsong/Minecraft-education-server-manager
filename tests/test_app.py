@@ -215,10 +215,10 @@ class ManagerApiTests(unittest.TestCase):
                                "digest": "sha256:" + digest}]}
         manager.app.config["DESKTOP_MODE"] = True
         try:
-            with patch("app.requests.get", side_effect=[FakeResponse(release), FakeResponse(content=payload)]):
+            with patch.object(manager, "BASE", self.root), patch("app.requests.get", side_effect=[FakeResponse(release), FakeResponse(content=payload)]):
                 response = self.client.post("/api/update/download", headers=self.headers)
             self.assertEqual(response.status_code, 200)
-            self.assertEqual((manager.BASE / "BlockPilotDesktop-update.exe").read_bytes(), payload)
+            self.assertEqual((self.root / "BlockPilotDesktop-update.exe").read_bytes(), payload)
         finally:
             manager.app.config.pop("DESKTOP_MODE", None)
 
