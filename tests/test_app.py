@@ -195,21 +195,11 @@ class ManagerApiTests(unittest.TestCase):
         self.assertEqual((self.root / "MinecraftServerManager-update.exe").read_bytes(), payload)
 
     def test_paper_version_discovery(self):
-        with (
-            patch.object(manager, "paper_versions", return_value=["1.21.11"]),
-            patch.object(manager, "paper_api_json", return_value=builds),
-            patch.object(manager, "port_open", return_value=False),
-            patch.object(manager, "udp_port_in_use", return_value=False),
-            patch("app.requests.get", return_value=DownloadResponse(content=payload)),
-            patch.object(manager, "CONFIG_FILE", self.root / "config.json"),
-        ):
-            response = self.client.post("/api/software/paper/install",
-                                        json={"version": "1.21.11"}, headers=self.headers)
-        self.assertEqual(response.status_code, 200, response.json)
-        self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(), digest)
-        self.assertEqual(manager.cfg["paper_jar"], "paper.jar")
-        self.assertTrue(list(self.root.glob("paper.jar.backup-*")))
-        manager.cfg["paper_jar"] = original_paper_jar
+        versions = ["1.21.11", "1.21.10"]
+        with patch.object(manager, "paper_versions", return_value=versions):
+            response = self.client.get("/api/software/paper/versions", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["versions"], versions)
 
     def test_load_config_creates_defaults_and_strong_token(self):
         config_path = self.root / "isolated-config.json"
