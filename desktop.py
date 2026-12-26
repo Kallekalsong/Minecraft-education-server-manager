@@ -6,7 +6,6 @@ available by running app.py directly.
 """
 from __future__ import annotations
 
-import os
 import threading
 import time
 import urllib.request
@@ -14,8 +13,6 @@ import urllib.request
 import webview
 from flask import send_file
 from werkzeug.serving import make_server
-
-os.environ["BLOCKPILOT_DESKTOP"] = "1"
 
 import app as manager
 
@@ -26,6 +23,7 @@ def desktop_home():
 
 
 def main() -> None:
+    manager.app.config["DESKTOP_MODE"] = True
     server = make_server("127.0.0.1", 0, manager.app, threaded=True)
     port = server.server_port
     thread = threading.Thread(target=server.serve_forever, name="BlockPilotAPI", daemon=True)
