@@ -207,6 +207,21 @@ class ManagerApiTests(unittest.TestCase):
         self.assertEqual(downloaded.status_code, 200)
         self.assertEqual((self.root / "MinecraftServerManager-update.exe").read_bytes(), payload)
 
+    def test_desktop_update_download_uses_desktop_asset(self):
+        payload = b"desktop exe payload"
+        digest = hashlib.sha256(payload).hexdigest()
+        release = {"assets": [{"name": "BlockPilotDesktop.exe",
+                               "browser_download_url": "https://example.invalid/desktop.exe",
+                               "digest": "sha256:" + digest}]}
+        manager.app.config["DESKTOP_MODE"] = True
+        try:
+            with patch("app.requests.get", side_effect=[FakeResponse(release), FakeResponse(content=payload)]):
+                response = self.client.post("/api/update/download", headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual((manager.BASE / "BlockPilotDesktop-update.exe").read_bytes(), payload)
+        finally:
+            manager.app.config.pop("DESKTOP_MODE", None)
+
     def test_paper_version_discovery(self):
         versions = ["1.21.11", "1.21.10"]
         with patch.object(manager, "paper_versions", return_value=versions):
