@@ -51,6 +51,18 @@ class Tests(unittest.TestCase):
    self.assertTrue(paper.done)
   finally:
    self.app.PAPER.pop(slug,None); self.app.BRIDGE.pop(slug,None)
+ def test_update_check_reports_new_release(self):
+  from unittest.mock import patch
+  class FakeResponse:
+   def __enter__(self): return self
+   def __exit__(self,*args): return False
+   def read(self,limit): return json.dumps({"tag_name":"v1.2.0","html_url":"https://github.com/Kallekalsong/Minecraft-education-server-manager/releases/tag/v1.2.0"}).encode()
+  with patch.object(self.app.urllib.request,"urlopen",return_value=FakeResponse()):
+   response=self.client.get("/api/update/check")
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response.json["current"],"1.1.0")
+  self.assertEqual(response.json["latest"],"1.2.0")
+  self.assertTrue(response.json["update_available"])
  def test_health(self):
   self.assertEqual(self.client.get("/api/desktop/setup-code").status_code,404)
   response=self.client.get("/api/health")
