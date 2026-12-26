@@ -16,7 +16,7 @@ Hosted Ubuntu control panel for Paper worlds and imported Forge worlds. Paper Ed
 
 The installer creates an unprivileged blockpilot service account, Python virtual environment and systemd service. Persistent data lives in /var/lib/blockpilot. The administrator hash is stored in auth.json and the persistent Flask session key in session.key; neither is part of the repository. Existing world and JAR data is preserved when upgrading. It does not modify existing Docker services or firewall rules.
 
-## Updating an existing installation
+## Standalone desktop edition\n\nThe desktop edition opens the same Linux control panel in its own application window. It is separate from the hosted system service and stores its own worlds, JARs and login under `~/.local/share/blockpilot` (or `$XDG_DATA_HOME/blockpilot`). It does not need a browser and does not replace the headless service.\n\nFrom the repository checkout, run as your normal desktop user:\n\n```bash\nbash linux/install-desktop.sh\n```\n\nThe installer adds the GTK/WebKit system libraries if needed, creates a private Python environment, and adds **BlockPilot** to the desktop applications menu. It may ask for your Ubuntu password to install system libraries. Launch it from the applications menu or run `~/.local/bin/blockpilot-desktop`.\n\nThe hosted and desktop editions are intentionally independent: hosted worlds remain in `/var/lib/blockpilot`; desktop worlds are in `~/.local/share/blockpilot`.\n\n## Updating an existing installation
 
 From the normal user account, run the updater from the clean Git checkout:
 
