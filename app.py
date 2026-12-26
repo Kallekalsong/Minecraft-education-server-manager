@@ -4,7 +4,7 @@ from queue import Queue, Empty
 from flask import Flask, request, jsonify, send_from_directory, send_file
 import requests
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 REPO = "Kallekalsong/Minecraft-education-server-manager"
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE))
@@ -86,7 +86,7 @@ def session():
     return jsonify(token=cfg["token"])
 
 PAPER_API="https://fill.papermc.io/v3"
-PAPER_UA="BlockPilot/1.1.0 (https://github.com/Kallekalsong/Minecraft-education-server-manager)"
+PAPER_UA="BlockPilot/1.2.0 (https://github.com/Kallekalsong/Minecraft-education-server-manager)"
 def paper_api_json(url):
     response=requests.get(url,headers={"User-Agent":PAPER_UA,"Accept":"application/json"},timeout=20)
     response.raise_for_status()
@@ -142,6 +142,123 @@ def paper_install():
         return jsonify(ok=True,message="Installed verified Paper "+version+" build "+str(build.get("id"))+".",version=version,build=build.get("id"),sha256=expected)
     except requests.RequestException as e:return jsonify(error="PaperMC download failed: "+str(e)),502
     except Exception as e:return jsonify(error="Paper install failed: "+str(e)),502
+
+
+# Independent Windows world instances. Each world owns its process, logs and extensions.
+world_processes={}
+world_logs={}
+def safe_world(slug):
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}",str(slug)): return None
+    root=(Path(cfg["server_dir"])/"worlds").resolve()
+    path=(root/slug).resolve()
+    return path if path.parent==root else None
+def world_info(path):
+    meta=path/"blockpilot-world.json"
+    try: data=json.loads(meta.read_text(encoding="utf-8"))
+    except Exception: data={}
+    forge=data.get("type")=="forge" or (path/"run.bat").is_file()
+    jar=data.get("jar") or next((x.name for x in path.glob("*.jar") if x.name.lower().startswith("paper")), "")
+    return {"id":path.name,"name":data.get("name",path.name),"type":"forge" if forge else "paper","jar":jar}
+def world_alive(slug):
+    p=world_processes.get(slug)
+    return bool(p and p.poll() is None)
+def world_pump(slug,p):
+    try:
+        for line in iter(p.stdout.readline,""):
+            world_logs.setdefault(slug,[]).append({"time":time.strftime("%H:%M:%S"),"text":line.rstrip()})
+            del world_logs[slug][:-MAX_LOG]
+    finally: world_logs.setdefault(slug,[]).append({"time":time.strftime("%H:%M:%S"),"text":"Process exited."})
+@app.get("/api/worlds")
+def list_worlds():
+    root=Path(cfg["server_dir"])/"worlds"; root.mkdir(parents=True,exist_ok=True)
+    items=[]
+    # The configured legacy server remains available as the default world.
+    items.append({"id":"default","name":"Default server","type":"paper","path":str(Path(cfg["server_dir"])),"running":alive("paper")})
+    for path in sorted(root.iterdir()):
+        if path.is_dir() and ((path/"run.bat").is_file() or list(path.glob("*.jar")) or (path/"blockpilot-world.json").is_file()):
+            info=world_info(path);info.update(running=world_alive(path.name),path=str(path));items.append(info)
+    return jsonify(worlds=items)
+@app.post("/api/worlds")
+def create_world():
+    d=request.get_json(force=True);name=str(d.get("name","")).strip();kind=d.get("type","paper")
+    if kind not in ("paper","forge") or not name or len(name)>48:return jsonify(error="Enter a world name and choose Paper or Forge."),400
+    slug=re.sub(r"[^a-zA-Z0-9_-]+","-",name).strip("-_").lower()
+    if not slug:return jsonify(error="World name must contain letters or numbers."),400
+    root=Path(cfg["server_dir"])/"worlds";root.mkdir(parents=True,exist_ok=True);path=root/slug
+    if path.exists():return jsonify(error="A world with that name already exists."),409
+    path.mkdir()
+    (path/"blockpilot-world.json").write_text(json.dumps({"name":name,"type":kind},indent=2),encoding="utf-8")
+    (path/("mods" if kind=="forge" else "plugins")).mkdir()
+    return jsonify(ok=True,world={"id":slug,"name":name,"type":kind,"running":False})
+@app.get("/api/worlds/<slug>/files")
+def list_world_files(slug):
+    if slug=="default":
+        path=Path(cfg["server_dir"]);kind="plugins";running=alive("paper") or port_open(25565)
+    else:
+        path=safe_world(slug)
+        if path is None or not path.is_dir():return jsonify(error="World not found."),404
+        info=world_info(path);kind="mods" if info["type"]=="forge" else "plugins";running=world_alive(slug)
+    folder=path/kind;folder.mkdir(parents=True,exist_ok=True)
+    return jsonify(kind=kind,files=sorted(x.name for x in folder.glob("*.jar") if x.is_file()),running=running)
+@app.post("/api/worlds/<slug>/files")
+def upload_world_file(slug):
+    if slug=="default":
+        path=Path(cfg["server_dir"]);kind="plugins";running=alive("paper") or port_open(25565)
+    else:
+        path=safe_world(slug)
+        if path is None or not path.is_dir():return jsonify(error="World not found."),404
+        info=world_info(path);kind="mods" if info["type"]=="forge" else "plugins";running=world_alive(slug)
+    if running:return jsonify(error="Stop this world before changing its mods or plugins."),409
+    f=request.files.get("file")
+    if not f or not f.filename or Path(f.filename).name!=f.filename or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,180}\.jar",f.filename,re.I):return jsonify(error="Choose a valid .jar file."),400
+    folder=path/kind;folder.mkdir(parents=True,exist_ok=True);target=folder/f.filename
+    if target.exists():return jsonify(error="A file with that name already exists."),409
+    f.save(target)
+    if target.stat().st_size==0:target.unlink(missing_ok=True);return jsonify(error="The uploaded file is empty."),400
+    return jsonify(ok=True,message=f"Added {f.filename} to this world's {kind} folder.",file=f.filename)
+@app.delete("/api/worlds/<slug>/files/<filename>")
+def remove_world_file(slug,filename):
+    if slug=="default":
+        path=Path(cfg["server_dir"]);kind="plugins";running=alive("paper") or port_open(25565)
+    else:
+        path=safe_world(slug)
+        if path is None or not path.is_dir():return jsonify(error="World not found."),404
+        info=world_info(path);kind="mods" if info["type"]=="forge" else "plugins";running=world_alive(slug)
+    if running:return jsonify(error="Stop this world before changing its mods or plugins."),409
+    if Path(filename).name!=filename or not filename.lower().endswith(".jar"):return jsonify(error="Invalid file name."),400
+    target=path/kind/filename
+    if not target.is_file():return jsonify(error="File not found."),404
+    target.unlink();return jsonify(ok=True,message="Removed "+filename+".")
+@app.post("/api/worlds/<slug>/start")
+def start_world(slug):
+    if slug=="default":return start("paper")
+    path=safe_world(slug)
+    if path is None or not path.is_dir():return jsonify(error="World not found."),404
+    info=world_info(path)
+    if world_alive(slug):return jsonify(error="World is already running."),409
+    if info["type"]=="forge":
+        launcher=path/"run.bat"
+        if not launcher.is_file():return jsonify(error="Forge run.bat was not found in this world folder."),409
+        cmd=["cmd.exe","/c","run.bat","nogui"]
+    else:
+        jar=path/info["jar"] if info["jar"] else None
+        if not jar or not jar.is_file():return jsonify(error="No Paper server JAR found in this world folder."),409
+        java=cfg["java"]
+        if not Path(java).is_file():return jsonify(error="Java executable not found. Check config.json."),409
+        cmd=[java,"-Xms1G","-Xmx2G","-jar",str(jar),"--nogui"]
+    try:
+        p=subprocess.Popen(cmd,cwd=str(path),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",bufsize=1,creationflags=getattr(subprocess,"CREATE_NEW_PROCESS_GROUP",0))
+        world_processes[slug]=p;world_logs[slug]=[]
+        threading.Thread(target=world_pump,args=(slug,p),daemon=True).start()
+        return jsonify(ok=True,message="Started "+info["name"]+".")
+    except Exception as e:return jsonify(error="Could not start world: "+str(e)),500
+@app.post("/api/worlds/<slug>/stop")
+def stop_world(slug):
+    if slug=="default":return stop("paper")
+    p=world_processes.get(slug)
+    if not p or p.poll() is not None:return jsonify(ok=True,message="World is not running.")
+    try:p.stdin.write("stop\\n");p.stdin.flush();return jsonify(ok=True,message="Graceful stop sent. The world will save before closing.")
+    except Exception as e:return jsonify(error=str(e)),500
 
 @app.get("/api/status")
 def status():

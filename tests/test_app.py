@@ -59,6 +59,8 @@ class ManagerApiTests(unittest.TestCase):
         manager.cfg["server_dir"] = str(self.root)
         manager.cfg["geyser_dir"] = str(self.root / "geyser")
         manager.processes.update(paper=None, geyser=None)
+        manager.world_processes.clear()
+        manager.world_logs.clear()
         manager.logs["paper"].clear()
         manager.logs["geyser"].clear()
         manager.app.config["TESTING"] = True
@@ -155,6 +157,43 @@ class ManagerApiTests(unittest.TestCase):
             uploaded = self.client.post("/api/upload", data={"file": (io.BytesIO(b"jar"), "test.jar")}, headers=self.headers)
         self.assertEqual(uploaded.status_code, 200)
         self.assertEqual((self.root / "plugins" / "test.jar").read_bytes(), b"jar")
+
+    def test_world_create_and_per_world_mod_upload(self):
+        created = self.client.post("/api/worlds", json={"name": "Minecraft Earth", "type": "forge"}, headers=self.headers)
+        self.assertEqual(created.status_code, 200)
+        slug = created.json["world"]["id"]
+        root = self.root / "worlds" / slug
+        self.assertTrue((root / "mods").is_dir())
+        listing = self.client.get("/api/worlds", headers=self.headers)
+        self.assertIn(slug, [w["id"] for w in listing.json["worlds"]])
+        uploaded = self.client.post(f"/api/worlds/{slug}/files", data={"file": (io.BytesIO(b"mod jar"), "example-mod.jar")}, headers=self.headers)
+        self.assertEqual(uploaded.status_code, 200, uploaded.json)
+        self.assertEqual((root / "mods" / "example-mod.jar").read_bytes(), b"mod jar")
+        files = self.client.get(f"/api/worlds/{slug}/files", headers=self.headers)
+        self.assertEqual(files.json["kind"], "mods")
+        self.assertEqual(files.json["files"], ["example-mod.jar"])
+        removed = self.client.delete(f"/api/worlds/{slug}/files/example-mod.jar", headers=self.headers)
+        self.assertEqual(removed.status_code, 200)
+        self.assertFalse((root / "mods" / "example-mod.jar").exists())
+
+    def test_paper_world_uses_its_own_plugins_folder(self):
+        created = self.client.post("/api/worlds", json={"name": "Survival", "type": "paper"}, headers=self.headers)
+        slug = created.json["world"]["id"]
+        uploaded = self.client.post(f"/api/worlds/{slug}/files", data={"file": (io.BytesIO(b"plugin"), "test-plugin.jar")}, headers=self.headers)
+        self.assertEqual(uploaded.status_code, 200)
+        self.assertTrue((self.root / "worlds" / slug / "plugins" / "test-plugin.jar").exists())
+        self.assertFalse((self.root / "plugins" / "test-plugin.jar").exists())
+
+    def test_world_file_upload_rejects_bad_names_and_duplicates(self):
+        created = self.client.post("/api/worlds", json={"name": "Invalid Upload Test", "type": "forge"}, headers=self.headers)
+        slug = created.json["world"]["id"]
+        for filename in ("../escape.jar", "not-a-mod.txt"):
+            response = self.client.post(f"/api/worlds/{slug}/files", data={"file": (io.BytesIO(b"x"), filename)}, headers=self.headers)
+            self.assertEqual(response.status_code, 400, (filename, response.json))
+        first = self.client.post(f"/api/worlds/{slug}/files", data={"file": (io.BytesIO(b"x"), "same.jar")}, headers=self.headers)
+        duplicate = self.client.post(f"/api/worlds/{slug}/files", data={"file": (io.BytesIO(b"x"), "same.jar")}, headers=self.headers)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(duplicate.status_code, 409)
 
     def test_log_clear_endpoint(self):
         manager.addlog("paper", "test line")
