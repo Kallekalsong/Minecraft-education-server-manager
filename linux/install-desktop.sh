@@ -20,6 +20,7 @@ fi
 mkdir -p "$APP_DIR" "$BIN_DIR" "$APPS_DIR"
 cp "$HERE/app.py" "$APP_DIR/app.py"
 cp "$HERE/desktop.py" "$APP_DIR/desktop.py"
+cp "$HERE/../desktop/home.html" "$APP_DIR/desktop-home.html"
 cp "$HERE/requirements.txt" "$APP_DIR/requirements.txt"
 cp "$HERE/desktop-requirements.txt" "$APP_DIR/desktop-requirements.txt"
 rm -rf "$APP_DIR/web"
