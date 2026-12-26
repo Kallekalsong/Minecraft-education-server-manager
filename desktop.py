@@ -22,7 +22,7 @@ def shutdown_managed_servers() -> None:
         process = manager.processes.get(which)
         if not process or process.poll() is not None:
             continue
-        command = "geyser shutdown\\n" if which == "geyser" else "stop\\n"
+        command = "geyser shutdown\n" if which == "geyser" else "stop\n"
         try:
             process.stdin.write(command)
             process.stdin.flush()
