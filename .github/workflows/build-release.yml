@@ -1,4 +1,4 @@
-name: Build and publish Windows EXE
+name: Build and publish BlockPilot editions
 on:
   push:
     branches: [main]
@@ -6,10 +6,10 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: minecraft-server-manager-release
-  cancel-in-progress: true
+  group: blockpilot-release
+  cancel-in-progress: false
 jobs:
-  build:
+  build-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,32 +30,101 @@ jobs:
           $source = Get-Content app.py -Raw
           $source = $source.Replace('APP_VERSION = "1.1.0"', "APP_VERSION = `"$version`"")
           Set-Content app.py $source -NoNewline
-      - name: Build executable
+      - name: Build Windows Hosted edition
         run: pyinstaller --noconfirm --clean --onefile --windowed --name MinecraftServerManager --add-data "docs;docs" app.py
-      - name: Build standalone desktop application
+      - name: Build Windows Desktop edition
         run: pyinstaller --noconfirm --clean --onefile --windowed --name BlockPilotDesktop --collect-all webview --add-data "docs;docs" --add-data "desktop;desktop" --distpath dist-desktop --workpath build-desktop desktop.py
-      - name: Generate SHA-256 checksums
+      - name: Generate checksums
         shell: pwsh
         run: |
           $hash = (Get-FileHash dist/MinecraftServerManager.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  MinecraftServerManager.exe" | Set-Content dist/MinecraftServerManager.exe.sha256
           $desktopHash = (Get-FileHash dist-desktop/BlockPilotDesktop.exe -Algorithm SHA256).Hash.ToLower()
           "$desktopHash  BlockPilotDesktop.exe" | Set-Content dist-desktop/BlockPilotDesktop.exe.sha256
-      - name: Publish versioned release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: v1.1.${{ github.run_number }}
-          target_commitish: main
-          name: Minecraft Server Manager v1.1.${{ github.run_number }}
-          files: |
+          name: windows-editions
+          path: |
             dist/MinecraftServerManager.exe
             dist/MinecraftServerManager.exe.sha256
             dist-desktop/BlockPilotDesktop.exe
             dist-desktop/BlockPilotDesktop.exe.sha256
-          generate_release_notes: true
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate Linux Python and shell scripts
+        run: |
+          python -m py_compile linux/app.py linux/desktop.py
+          bash -n linux/install.sh linux/install-desktop.sh linux/update.sh linux/uninstall.sh
+      - name: Run Linux API regression tests
+        run: |
+          python -m pip install -r linux/requirements.txt
+          python -m unittest discover -s linux/tests -v
+      - name: Validate Linux dashboard JavaScript
+        run: node --check linux/web/app.js
+      - name: Package Linux Hosted edition
+        run: |
+          mkdir -p release/hosted
+          cp -a linux release/hosted/linux
+          cp README.md release/hosted/README.md
+          tar -C release/hosted -czf release/BlockPilot-Linux-Hosted.tar.gz linux README.md
+      - name: Package Linux Desktop edition
+        run: |
+          mkdir -p release/desktop
+          cp -a linux release/desktop/linux
+          cp -a desktop release/desktop/desktop
+          cp README.md release/desktop/README.md
+          tar -C release/desktop -czf release/BlockPilot-Linux-Desktop.tar.gz linux desktop README.md
+      - name: Generate Linux checksums
+        run: |
+          cd release
+          sha256sum BlockPilot-Linux-Hosted.tar.gz > BlockPilot-Linux-Hosted.tar.gz.sha256
+          sha256sum BlockPilot-Linux-Desktop.tar.gz > BlockPilot-Linux-Desktop.tar.gz.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: MinecraftServerManager-Windows
+          name: linux-editions
           path: |
-            dist/MinecraftServerManager.exe
-            dist-desktop/BlockPilotDesktop.exe
+            release/BlockPilot-Linux-Hosted.tar.gz
+            release/BlockPilot-Linux-Hosted.tar.gz.sha256
+            release/BlockPilot-Linux-Desktop.tar.gz
+            release/BlockPilot-Linux-Desktop.tar.gz.sha256
+
+  publish:
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*-editions"
+          merge-multiple: true
+          path: release
+      - name: Verify all four edition packages exist
+        run: |
+          set -euo pipefail
+          for file in MinecraftServerManager.exe BlockPilotDesktop.exe BlockPilot-Linux-Hosted.tar.gz BlockPilot-Linux-Desktop.tar.gz; do
+            test -s "release/$file"
+          done
+          cd release
+          sha256sum --check BlockPilot-Linux-Hosted.tar.gz.sha256
+          sha256sum --check BlockPilot-Linux-Desktop.tar.gz.sha256
+      - name: Publish four-edition release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.${{ github.run_number }}
+          target_commitish: main
+          name: BlockPilot v1.1.${{ github.run_number }}
+          files: |
+            release/MinecraftServerManager.exe
+            release/MinecraftServerManager.exe.sha256
+            release/BlockPilotDesktop.exe
+            release/BlockPilotDesktop.exe.sha256
+            release/BlockPilot-Linux-Hosted.tar.gz
+            release/BlockPilot-Linux-Hosted.tar.gz.sha256
+            release/BlockPilot-Linux-Desktop.tar.gz
+            release/BlockPilot-Linux-Desktop.tar.gz.sha256
+          generate_release_notes: true
