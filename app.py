@@ -266,7 +266,7 @@ def update_check():
 @app.post("/api/update/download")
 def update_download():
     d=requests.get(f"https://api.github.com/repos/{REPO}/releases/latest",timeout=15);d.raise_for_status()
-    desktop_mode=os.environ.get("BLOCKPILOT_DESKTOP")=="1"
+    desktop_mode=bool(app.config.get("DESKTOP_MODE",False))
     asset_name="BlockPilotDesktop.exe" if desktop_mode else "MinecraftServerManager.exe"
     asset=next((a for a in d.json().get("assets",[]) if a["name"].lower()==asset_name.lower()),None)
     if not asset:return jsonify(error=f"No {asset_name} release asset found."),404
