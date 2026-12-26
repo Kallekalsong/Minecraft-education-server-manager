@@ -1,7 +1,7 @@
 import os, sys, json, secrets, threading, subprocess, time, re, hashlib, webbrowser, tempfile, shutil
 from pathlib import Path
 from queue import Queue, Empty
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, send_file
 import requests
 
 APP_VERSION = "1.1.0"
@@ -76,6 +76,8 @@ def cors(resp):
 def home(): return send_from_directory(RESOURCE_DIR/"docs","index.html")
 @app.get("/<path:path>")
 def static_files(path): return send_from_directory(RESOURCE_DIR/"docs",path)
+@app.get("/desktop")
+def desktop_home(): return send_file(RESOURCE_DIR/"desktop"/"home.html")
 @app.get("/api/health")
 def health(): return jsonify(ok=True,version=APP_VERSION)
 @app.get("/api/session")
