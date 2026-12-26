@@ -77,6 +77,17 @@ class ManagerApiTests(unittest.TestCase):
         remote = self.client.get("/api/session", base_url="http://127.0.0.1:8765", environ_base={"REMOTE_ADDR": "192.0.2.10"})
         self.assertEqual(remote.status_code, 403)
 
+    def test_desktop_connection_hub_is_served(self):
+        import importlib
+        import types
+        import sys
+        from unittest.mock import patch
+        with patch.dict(sys.modules, {"webview": types.SimpleNamespace()}):
+            importlib.import_module("desktop")
+        response = self.client.get("/desktop")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Remote server", response.data)
+
     def test_static_dashboard_and_cors(self):
         page = self.client.get("/")
         script = self.client.get("/app.js")
