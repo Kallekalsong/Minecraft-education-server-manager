@@ -19,7 +19,52 @@ class Tests(unittest.TestCase):
   self.h={"X-CSRF-Token":login.json["csrf"]}
  def create(self,name,port):
   return self.client.post("/api/worlds",headers=self.h,json={"name":name,"port":port,"bedrock_port":19132+(port-25671)})
+ def test_desktop_connection_hub_is_served(self):
+  import importlib,types
+  from unittest.mock import patch
+  with patch.dict(sys.modules,{"webview":types.SimpleNamespace()}):
+   importlib.import_module("desktop")
+  response=self.client.get("/desktop")
+  self.assertEqual(response.status_code,200)
+  self.assertIn(b"Remote server",response.data)
+ def test_desktop_close_sends_graceful_shutdown_commands(self):
+  import importlib,types
+  from unittest.mock import patch
+  with patch.dict(sys.modules,{"webview":types.SimpleNamespace()}):
+   desktop=importlib.import_module("desktop")
+  class FakePaper:
+   def __init__(self): self.stdin=io.StringIO(); self.done=False
+   def poll(self): return 0 if self.done else None
+   def wait(self,timeout=None): self.done=True; return 0
+  class FakeBridge:
+   def __init__(self): self.signalled=False; self.done=False; self.terminated=False
+   def poll(self): return 0 if self.done else None
+   def send_signal(self,sig): self.signalled=True
+   def wait(self,timeout=None): self.done=True; return 0
+   def terminate(self): self.terminated=True; self.done=True
+  slug="desktop-shutdown-test"; paper=FakePaper(); bridge=FakeBridge()
+  self.app.PAPER[slug]=paper; self.app.BRIDGE[slug]=bridge
+  try:
+   desktop.shutdown_managed_servers()
+   self.assertEqual(paper.stdin.getvalue(),"stop\n")
+   self.assertTrue(bridge.signalled)
+   self.assertTrue(paper.done)
+  finally:
+   self.app.PAPER.pop(slug,None); self.app.BRIDGE.pop(slug,None)
+ def test_update_check_reports_new_release(self):
+  from unittest.mock import patch
+  class FakeResponse:
+   def __enter__(self): return self
+   def __exit__(self,*args): return False
+   def read(self,limit): return json.dumps({"tag_name":"v1.2.0","html_url":"https://github.com/Kallekalsong/Minecraft-education-server-manager/releases/tag/v1.2.0"}).encode()
+  with patch.object(self.app.urllib.request,"urlopen",return_value=FakeResponse()):
+   response=self.client.get("/api/update/check")
+  self.assertEqual(response.status_code,200)
+  self.assertEqual(response.json["current"],"1.1.0")
+  self.assertEqual(response.json["latest"],"1.2.0")
+  self.assertTrue(response.json["update_available"])
  def test_health(self):
+  self.assertEqual(self.client.get("/api/desktop/setup-code").status_code,404)
   response=self.client.get("/api/health")
   self.assertEqual(response.status_code,200)
   self.assertEqual(response.headers.get("X-Frame-Options"),"DENY")
@@ -116,6 +161,14 @@ class Tests(unittest.TestCase):
   w=self.create("Logs Test",25682).json["world"]
   self.assertEqual(self.client.get(f"/api/worlds/{w['id']}/logs",headers=self.h).status_code,200)
   self.assertEqual(self.client.get("/api/worlds/invalid!/logs",headers=self.h).status_code,400)
+ def test_console_logs_survive_manager_restart(self):
+  w=self.create("Persistent Logs",25987).json["world"]
+  self.app.addlog(w["id"],"A saved server log line")
+  self.app.LOGS.pop(w["id"],None)
+  response=self.client.get(f"/api/worlds/{w['id']}/logs",headers=self.h)
+  self.assertEqual(response.status_code,200)
+  self.assertTrue(any("A saved server log line" in line for line in response.json["paper"]))
+  self.assertTrue((self.app.folder(w["id"])/"logs"/"server.log").is_file())
  def test_command_validation(self):
   w=self.create("Command Test",25683).json["world"]
   self.assertEqual(self.client.post(f"/api/worlds/{w['id']}/command",headers=self.h,json={"command":""}).status_code,400)
@@ -201,6 +254,32 @@ class Tests(unittest.TestCase):
     listed=self.client.get("/api/worlds",headers=self.h).json["worlds"]
     self.assertEqual(next(w for w in listed if w["id"]==world_id)["server_type"],"forge")
   finally: self.app.PAPER.pop(world_id,None)
+ def test_forge_console_command_and_graceful_stop(self):
+  world_id="forge-console-test"
+  root=Path(self.tmp.name)/"worlds"/world_id
+  root.mkdir(parents=True,exist_ok=True)
+  (root/"run.sh").write_text("#!/bin/bash\necho forge\n")
+  (root/"eula.txt").write_text("eula=true\n")
+  (root/"blockpilot.json").write_text(json.dumps({"name":"Forge Console","type":"forge","port":25791,"bedrock_port":19191,"eula_accepted":True,"created":"2026-01-02"}))
+  class FakeProc:
+   def __init__(self): self.stdin=io.StringIO(); self.stdout=io.StringIO()
+   def poll(self): return None
+  fake=FakeProc()
+  from unittest.mock import patch
+  try:
+   with patch.object(self.app,"port_free",return_value=True), patch.object(self.app.subprocess,"Popen",return_value=fake):
+    started=self.client.post(f"/api/worlds/{world_id}/start",headers=self.h)
+    self.assertEqual(started.status_code,200,started.json)
+    command=self.client.post(f"/api/worlds/{world_id}/command",headers=self.h,json={"command":"list"})
+    self.assertEqual(command.status_code,200,command.json)
+    stopped=self.client.post(f"/api/worlds/{world_id}/stop",headers=self.h)
+    self.assertEqual(stopped.status_code,200,stopped.json)
+    self.assertIn("list\nstop\n",fake.stdin.getvalue())
+    self.assertIn("server graceful",stopped.json["message"])
+  finally:
+   self.app.PAPER.pop(world_id,None)
+   import shutil
+   shutil.rmtree(root,ignore_errors=True)
  def test_start_requires_paper(self):
   w=self.create("No Paper",25686).json["world"]
   (self.app.JARS/"paper.jar").unlink(missing_ok=True)
@@ -244,6 +323,8 @@ class Tests(unittest.TestCase):
     self.assertEqual(cfg["bedrock"]["address"],"0.0.0.0")
     self.assertEqual(cfg["bedrock"]["port"],w["bedrock_port"])
     self.assertEqual(cfg["auth-type"],"floodgate")
+    self.assertEqual((world/"plugins"/"floodgate"/"key.pem").read_bytes(),b"key")
+    self.assertEqual((world/"edugeyser"/"key.pem").read_bytes(),b"key")
     r=self.client.post(f"/api/worlds/{w['id']}/stop",headers=self.h)
     self.assertEqual(r.status_code,200,r.json)
     self.assertTrue(bridge.signals)
@@ -256,6 +337,17 @@ class Tests(unittest.TestCase):
   w=self.create("Bridge Offline",25688).json["world"]
   r=self.client.post(f"/api/worlds/{w['id']}/bridge/start",headers=self.h)
   self.assertEqual(r.status_code,409)
+ def test_bridge_start_rejects_forge_world(self):
+  world_id="forge-bridge-blocked"
+  root=Path(self.tmp.name)/"worlds"/world_id
+  root.mkdir(parents=True,exist_ok=True)
+  (root/"run.sh").write_text("#!/bin/bash\n")
+  (root/"blockpilot.json").write_text(json.dumps({"name":"Forge bridge blocked","type":"forge","port":25790,"bedrock_port":19190}))
+  r=self.client.post(f"/api/worlds/{world_id}/bridge/start",headers=self.h)
+  self.assertEqual(r.status_code,409)
+  self.assertIn("Forge",r.json["error"])
+  import shutil
+  shutil.rmtree(root)
  def test_delete_confirmation(self):
   w=self.create("Delete Test",25675).json["world"]
   self.assertEqual(self.client.delete(f"/api/worlds/{w['id']}",headers=self.h,json={"confirm":"bad"}).status_code,400)
@@ -263,6 +355,41 @@ class Tests(unittest.TestCase):
  def test_download(self):
   w=self.create("Download Test",25676).json["world"]
   r=self.client.get(f"/api/worlds/{w['id']}/download",headers=self.h); self.assertEqual(r.status_code,200)
+ def test_paper_versions_endpoint(self):
+  from unittest.mock import patch
+  with patch.object(self.app,"paper_versions",return_value=["26.3","1.21.11"]):
+   r=self.client.get("/api/software/paper/versions",headers=self.h)
+  self.assertEqual(r.status_code,200)
+  self.assertEqual(r.json["versions"],["26.3","1.21.11"])
+ def test_paper_installer_rejects_invalid_version(self):
+  r=self.client.post("/api/software/paper/install",headers=self.h,json={"version":"../../etc/passwd"})
+  self.assertEqual(r.status_code,400)
+ def test_paper_installer_verifies_checksum_before_replace(self):
+  import hashlib
+  from unittest.mock import patch
+  payload=b"paper-jar-content"*70000
+  digest=hashlib.sha256(payload).hexdigest()
+  class Response:
+   status=200
+   def __enter__(self): return self
+   def __exit__(self,*args): return False
+   def read(self,size=-1):
+    nonlocal payload
+    if not payload: return b""
+    part,payload=payload[:size],payload[size:]
+    return part
+  target=self.app.JARS/"paper.jar"
+  target.write_bytes(b"old-paper")
+  builds=[{"id":321,"channel":"STABLE","downloads":{"server:default":{"url":"https://fill-data.papermc.io/test.jar","checksums":{"sha256":digest},"name":"paper-test.jar"}}}]
+  try:
+   with patch.object(self.app,"paper_versions",return_value=["1.21.11"]), patch.object(self.app,"paper_json",return_value=builds), patch.object(self.app.urllib.request,"urlopen",return_value=Response()):
+    r=self.client.post("/api/software/paper/install",headers=self.h,json={"version":"1.21.11"})
+   self.assertEqual(r.status_code,200,r.json)
+   self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(),digest)
+   self.assertTrue(list(self.app.JARS.glob("paper.jar.backup-*")))
+  finally:
+   target.unlink(missing_ok=True)
+   for backup in self.app.JARS.glob("paper.jar.backup-*"): backup.unlink(missing_ok=True)
 if __name__=="__main__": unittest.main()
 
 # Regression coverage includes explicit EULA endpoint persistence.

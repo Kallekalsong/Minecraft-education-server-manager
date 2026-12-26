@@ -26,3 +26,6 @@ html.auth-mode{height:100%;overflow:hidden;overscroll-behavior:none;touch-action
 html.auth-mode body.auth-mode{position:fixed;inset:0;width:100%;height:100%;min-height:100%;overflow:hidden;overscroll-behavior:none}
 html.auth-mode #appShell{display:none!important}
 html.auth-mode #authScreen{position:fixed;inset:0;width:100%;height:100%;height:100dvh;min-height:100dvh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+
+/* Compact software installer panel */
+.installer{margin:18px 0;padding:16px;border:1px solid #8271cf55;border-radius:14px;background:#17172a88}.installer>b{display:block;margin-bottom:12px}.installer .fields{align-items:end}.installer .fields>div{display:grid;gap:8px}.installer small{display:block;margin-top:8px;color:var(--muted,#a9a8bd);font-size:12px}.installer button:disabled{opacity:.55;cursor:wait}

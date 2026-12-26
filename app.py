@@ -1,10 +1,10 @@
-import os, sys, json, secrets, threading, subprocess, time, re, hashlib, webbrowser
+import os, sys, json, secrets, threading, subprocess, time, re, hashlib, webbrowser, tempfile, shutil
 from pathlib import Path
 from queue import Queue, Empty
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, send_file
 import requests
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 REPO = "Kallekalsong/Minecraft-education-server-manager"
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE))
@@ -76,12 +76,73 @@ def cors(resp):
 def home(): return send_from_directory(RESOURCE_DIR/"docs","index.html")
 @app.get("/<path:path>")
 def static_files(path): return send_from_directory(RESOURCE_DIR/"docs",path)
+@app.get("/desktop")
+def desktop_home(): return send_file(RESOURCE_DIR/"desktop"/"home.html")
 @app.get("/api/health")
 def health(): return jsonify(ok=True,version=APP_VERSION)
 @app.get("/api/session")
 def session():
-    if request.host not in ("127.0.0.1:8765","localhost:8765"): return jsonify(error="Local session only"),403
+    if request.remote_addr not in ("127.0.0.1","::1") or request.host.split(":",1)[0] not in ("127.0.0.1","localhost","[::1]"): return jsonify(error="Local session only"),403
     return jsonify(token=cfg["token"])
+
+PAPER_API="https://fill.papermc.io/v3"
+PAPER_UA="BlockPilot/1.1.0 (https://github.com/Kallekalsong/Minecraft-education-server-manager)"
+def paper_api_json(url):
+    response=requests.get(url,headers={"User-Agent":PAPER_UA,"Accept":"application/json"},timeout=20)
+    response.raise_for_status()
+    return response.json()
+def paper_versions():
+    data=paper_api_json(PAPER_API+"/projects/paper")
+    groups=data.get("versions",{})
+    versions=[v for group in groups.values() if isinstance(group,list) for v in group if isinstance(v,str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}",v)] if isinstance(groups,dict) else []
+    return sorted(set(versions),key=lambda v:tuple(int(x) for x in v.split(".")),reverse=True)[:50]
+@app.get("/api/software/paper/versions")
+def paper_version_list():
+    try:return jsonify(versions=paper_versions())
+    except Exception as e:return jsonify(error="Could not load Paper versions: "+str(e)),502
+@app.post("/api/software/paper/install")
+def paper_install():
+    folder=Path(cfg["server_dir"]).resolve()
+    if alive("paper") or alive("geyser") or port_open(25565) or port_open(19132) or udp_port_in_use(19132):
+        return jsonify(error="Stop Paper and EduGeyser completely before installing or replacing Paper."),409
+    version=str((request.get_json(silent=True) or {}).get("version","")).strip()
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}",version):return jsonify(error="Choose a valid Minecraft version."),400
+    try:
+        if version not in paper_versions():return jsonify(error="That Paper version is not listed by PaperMC."),400
+        builds=paper_api_json(PAPER_API+"/projects/paper/versions/"+version+"/builds")
+        build=next((b for b in builds if isinstance(b,dict) and b.get("channel")=="STABLE" and isinstance(b.get("downloads",{}).get("server:default"),dict)),None) if isinstance(builds,list) else None
+        if not build:return jsonify(error="No stable Paper build is available for this version."),409
+        asset=build["downloads"]["server:default"];url=asset.get("url","");expected=asset.get("checksums",{}).get("sha256","")
+        from urllib.parse import urlparse
+        if urlparse(url).scheme!="https" or urlparse(url).hostname!="fill-data.papermc.io" or not re.fullmatch(r"[a-fA-F0-9]{64}",str(expected)):
+            raise RuntimeError("PaperMC download metadata failed its security checks.")
+        folder.mkdir(parents=True,exist_ok=True);target=folder/"paper.jar"
+        fd,tmp=tempfile.mkstemp(prefix=".paper-",suffix=".jar",dir=folder);digest=hashlib.sha256();total=0
+        try:
+            with os.fdopen(fd,"wb") as out:
+                response=requests.get(url,headers={"User-Agent":PAPER_UA,"Accept-Encoding":"identity"},timeout=90,stream=True)
+                response.raise_for_status()
+                for chunk in response.iter_content(1024*1024):
+                    if not chunk:continue
+                    total+=len(chunk)
+                    if total>250*1024*1024:raise RuntimeError("Paper download exceeded the 250 MB safety limit.")
+                    digest.update(chunk);out.write(chunk)
+                out.flush();os.fsync(out.fileno())
+            if total<1000000 or digest.hexdigest().lower()!=expected.lower():
+                raise RuntimeError("Paper JAR failed SHA-256 verification; existing installation was not changed.")
+            if target.exists():
+                backup=folder/("paper.jar.backup-"+time.strftime("%Y%m%d-%H%M%S"))
+                shutil.copy2(target,backup)
+            os.replace(tmp,target)
+        finally:
+            try:os.unlink(tmp)
+            except FileNotFoundError:pass
+        cfg["paper_jar"]="paper.jar"
+        CONFIG_FILE.write_text(json.dumps(cfg,indent=2),encoding="utf-8")
+        return jsonify(ok=True,message="Installed verified Paper "+version+" build "+str(build.get("id"))+".",version=version,build=build.get("id"),sha256=expected)
+    except requests.RequestException as e:return jsonify(error="PaperMC download failed: "+str(e)),502
+    except Exception as e:return jsonify(error="Paper install failed: "+str(e)),502
+
 @app.get("/api/status")
 def status():
     with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),paper_external=(not alive("paper") and port_open(25565)),geyser_external=(not alive("geyser") and (port_open(19132) or udp_port_in_use(19132))),paper_ready=port_open(25565),geyser_ready=(port_open(19132) and udp_port_in_use(19132)),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
@@ -207,21 +268,23 @@ def update_check():
 @app.post("/api/update/download")
 def update_download():
     d=requests.get(f"https://api.github.com/repos/{REPO}/releases/latest",timeout=15);d.raise_for_status()
-    asset=next((a for a in d.json().get("assets",[]) if a["name"].lower()=="minecraftservermanager.exe"),None)
-    if not asset:return jsonify(error="No EXE release asset found yet."),404
+    desktop_mode=bool(app.config.get("DESKTOP_MODE",False))
+    asset_name="BlockPilotDesktop.exe" if desktop_mode else "MinecraftServerManager.exe"
+    asset=next((a for a in d.json().get("assets",[]) if a["name"].lower()==asset_name.lower()),None)
+    if not asset:return jsonify(error=f"No {asset_name} release asset found."),404
     data=requests.get(asset["browser_download_url"],timeout=60);data.raise_for_status()
     digest=asset.get("digest","")
     expected=digest.split(":",1)[1].lower() if digest.startswith("sha256:") else ""
     if not expected:
-        checksum_asset=next((a for a in d.json().get("assets",[]) if a["name"].lower()=="minecraftservermanager.exe.sha256"),None)
+        checksum_asset=next((a for a in d.json().get("assets",[]) if a["name"].lower()==(asset_name+".sha256").lower()),None)
         if checksum_asset:
             checksum=requests.get(checksum_asset["browser_download_url"],timeout=20);checksum.raise_for_status()
             match=re.search(r"([0-9a-fA-F]{64})",checksum.text)
             expected=match.group(1).lower() if match else ""
     if not expected:return jsonify(error="Release has no usable SHA-256 checksum. Update not installed."),400
     if hashlib.sha256(data.content).hexdigest()!=expected:return jsonify(error="SHA-256 verification failed. Download rejected."),400
-    out=BASE/"MinecraftServerManager-update.exe";out.write_bytes(data.content)
-    return jsonify(ok=True,path=str(out),message="Verified update downloaded. Close this app and replace the old EXE with MinecraftServerManager-update.exe.")
+    out=BASE/(asset_name.removesuffix(".exe")+"-update.exe");out.write_bytes(data.content)
+    return jsonify(ok=True,path=str(out),message=f"Verified update downloaded. Close this app and replace the old EXE with {out.name}.")
 if __name__=="__main__":
     manager_log=(BASE/"manager.log").open("a",encoding="utf-8")
     sys.stdout=manager_log

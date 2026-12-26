@@ -16,6 +16,20 @@ Hosted Ubuntu control panel for Paper worlds and imported Forge worlds. Paper Ed
 
 The installer creates an unprivileged blockpilot service account, Python virtual environment and systemd service. Persistent data lives in /var/lib/blockpilot. The administrator hash is stored in auth.json and the persistent Flask session key in session.key; neither is part of the repository. Existing world and JAR data is preserved when upgrading. It does not modify existing Docker services or firewall rules.
 
+## Standalone desktop edition
+
+The desktop edition opens the same Linux control panel in its own application window. It is separate from the hosted system service and stores its own worlds, JARs and login under `~/.local/share/blockpilot` (or `$XDG_DATA_HOME/blockpilot`). It does not need a browser and does not replace the headless service.
+
+From the repository checkout, run as your normal desktop user:
+
+```bash
+bash linux/install-desktop.sh
+```
+
+The installer adds the GTK/WebKit system libraries if needed, creates a private Python environment, and adds **BlockPilot** to the desktop applications menu. It may ask for your Ubuntu password to install system libraries. Launch it from the applications menu or run `~/.local/bin/blockpilot-desktop`.
+
+The hosted and desktop editions are intentionally independent: hosted worlds remain in `/var/lib/blockpilot`; desktop worlds are in `~/.local/share/blockpilot`.
+
 ## Updating an existing installation
 
 From the normal user account, run the updater from the clean Git checkout:
@@ -29,7 +43,17 @@ The updater fast-forwards the `main` branch, refuses to overwrite local checkout
 
 Run it as your normal user, **not** with sudo; it requests sudo only for privileged installation steps. Keep the Git checkout at `~/blockpilot-source` and do not leave uncommitted changes in it.
 
-## Forge worlds (including Minecraft Earth)\n\nImported Forge worlds are detected from `blockpilot.json` (`type: forge`) or a local `run.sh`. The manager starts the world's own `run.sh --nogui`, uses Java 17 when `/usr/lib/jvm/java-17-openjdk-amd64/bin/java` exists, captures the server console, sends commands, and performs a graceful `stop`. It does not replace the Forge JARs, mods, dimensions, or save files. Keep the Forge world under `/var/lib/blockpilot/worlds/<world-id>`. Back it up before making changes.\n\n**Education connectivity for Forge is not yet integrated in this Linux dashboard.** The Standalone EduGeyser + Floodgate flow below is for Paper worlds only. For Forge 1.20.1, the intended compatibility path is ViaProxy + EduGeyser-ViaProxy; do not install the Paper Standalone bridge into the Forge world.\n\n## Configure Education support (Paper only)
+## Forge worlds (including Minecraft Earth)
+
+Imported Forge worlds are detected from `blockpilot.json` (`type: forge`) or a local `run.sh`. The manager starts the world's own `run.sh --nogui`, uses Java 17 when `/usr/lib/jvm/java-17-openjdk-amd64/bin/java` exists, captures the server console, sends commands, and performs a graceful `stop`. It does not replace the Forge JARs, mods, dimensions, or save files. Keep the Forge world under `/var/lib/blockpilot/worlds/<world-id>`. Back it up before making changes.
+
+**Education connectivity for Forge is not yet integrated in this Linux dashboard.** The Standalone EduGeyser + EduFloodgate flow below is for Paper worlds only. ViaProxy + EduGeyser-ViaProxy is the documented route for older Java servers, but current EduFloodgate documentation lists modded builds for Fabric and NeoForge, not Forge. Therefore a working Forge 1.20.1 authentication path is not yet confirmed; do not install Paper bridge files into the Forge world or assume Education login works until a compatible Forge-side authentication method is verified.
+
+## Install Paper automatically
+
+Open Settings → Install Paper automatically, choose a Minecraft version and install the latest stable Paper build. BlockPilot downloads it from PaperMC’s Fill v3 API, verifies the published SHA-256 checksum, and keeps a timestamped backup of an existing `paper.jar` before replacing it. All worlds must be stopped before replacing the shared Paper runtime. Manual JAR upload remains available as a fallback.
+
+## Configure Education support (Paper only)
 
 In Settings, upload these files from your known-working setup:
 

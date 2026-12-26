@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """BlockPilot Linux: hosted multi-world Paper + EduGeyser manager."""
-import json,os,re,secrets,shutil,socket,subprocess,threading,time,signal
+import json,os,re,secrets,shutil,socket,subprocess,threading,time,signal,hashlib,urllib.request,urllib.error,tempfile
 from pathlib import Path
 import yaml
 from flask import Flask,request,jsonify,send_from_directory,send_file,session
@@ -54,7 +54,7 @@ def security_headers(response):
  return response
 @app.before_request
 def auth():
- if not request.path.startswith("/api/") or request.path in ("/api/health","/api/auth/status","/api/auth/setup","/api/auth/login"): return None
+ if not request.path.startswith("/api/") or request.path in ("/api/health","/api/auth/status","/api/auth/setup","/api/auth/login","/api/desktop/setup-code"): return None
  data=account()
  if not session_valid(data):
   session.clear()
@@ -67,8 +67,35 @@ def auth():
 def index(): return send_from_directory(WEB,"index.html")
 @app.get("/<path:p>")
 def static(p): return send_from_directory(WEB,p)
+APP_VERSION="1.1.0"
 @app.get("/api/health")
-def health(): return jsonify(ok=True,version="0.3.0")
+def health(): return jsonify(ok=True,version=APP_VERSION)
+@app.get("/api/update/check")
+def update_check():
+ try:
+  req=urllib.request.Request("https://api.github.com/repos/Kallekalsong/Minecraft-education-server-manager/releases/latest",headers={"Accept":"application/vnd.github+json","User-Agent":"BlockPilot/"+APP_VERSION})
+  with urllib.request.urlopen(req,timeout=12) as response: release=json.loads(response.read(1024*1024))
+  latest=str(release.get("tag_name","")).lstrip("v")
+  def version_key(value):
+   parts=value.split(".")
+   if not 2<=len(parts)<=4 or any(not part.isdigit() for part in parts): return ()
+   return tuple(int(part) for part in parts)
+  current_key=version_key(APP_VERSION); latest_key=version_key(latest)
+  available=bool(current_key and latest_key and latest_key>current_key)
+  return jsonify(current=APP_VERSION,latest=latest or None,update_available=available,html_url=release.get("html_url"),message="A newer BlockPilot release is available." if available else "BlockPilot is up to date.")
+ except Exception as e: return jsonify(error="Could not check BlockPilot updates: "+str(e)),502
+@app.get("/desktop")
+def desktop_home():
+ page=Path(__file__).parent/"desktop-home.html"
+ if not page.is_file(): page=Path(__file__).resolve().parents[1]/"desktop"/"home.html"
+ if not page.is_file(): return jsonify(error="Desktop connection page is missing."),404
+ return send_file(page)
+@app.get("/api/desktop/setup-code")
+def desktop_setup_code():
+ if request.remote_addr not in ("127.0.0.1","::1"): return jsonify(error="Local desktop access only."),403
+ if account() is not None: return jsonify(error="Administrator account already exists."),404
+ try: return jsonify(setup_code=SETUPFILE.read_text(encoding="utf-8").strip())
+ except OSError: return jsonify(error="First-run setup code is unavailable."),404
 @app.get("/api/auth/status")
 def auth_status():
  data=account()
@@ -137,9 +164,21 @@ def worlds():
   except Exception: pass
  return sorted(out,key=lambda x:x.get("created",""))
 def addlog(slug,line,bridge=False):
+ stamp=time.strftime("%Y-%m-%d %H:%M:%S")
+ entry=stamp+"  "+line.rstrip()
  with LOCK:
   bucket=LOGS.setdefault(slug,{"paper":[],"bridge":[]})["bridge" if bridge else "paper"]
   bucket.append(time.strftime("%H:%M:%S")+"  "+line.rstrip()); del bucket[:-500]
+  try:
+   root=folder(slug); logdir=root/"logs"; logdir.mkdir(exist_ok=True)
+   logfile=logdir/("bridge.log" if bridge else "server.log")
+   if logfile.exists() and logfile.stat().st_size>5*1024*1024:
+    rotated=logfile.with_suffix(logfile.suffix+".1")
+    rotated.unlink(missing_ok=True); os.replace(logfile,rotated)
+   with logfile.open("a",encoding="utf-8") as stream:
+    stream.write(entry+"\\n")
+  except (OSError,ValueError):
+   pass
 def pump(slug,p,bridge=False):
  try:
   for line in iter(p.stdout.readline,""): addlog(slug,line,bridge)
@@ -150,6 +189,65 @@ def port_free(port,udp=False,host="127.0.0.1"):
   except OSError: return False
 def assets_state():
  return {"paper":(JARS/"paper.jar").is_file(),"edugeyser":(JARS/"EduGeyser-Standalone.jar").is_file(),"key":(JARS/"key.pem").is_file(),"config":(JARS/"edugeyser-config.yml").is_file()}
+PAPER_API="https://fill.papermc.io/v3"
+PAPER_UA="BlockPilot/0.4.0 (https://github.com/Kallekalsong/Minecraft-education-server-manager)"
+def paper_json(url):
+ req=urllib.request.Request(url,headers={"User-Agent":PAPER_UA,"Accept":"application/json"})
+ with urllib.request.urlopen(req,timeout=20) as response:
+  if response.status!=200: raise RuntimeError("PaperMC returned an unexpected response.")
+  return json.loads(response.read(2*1024*1024))
+def paper_versions():
+ data=paper_json(PAPER_API+"/projects/paper")
+ groups=data.get("versions",{})
+ versions=[]
+ if isinstance(groups,dict):
+  for group in groups.values():
+   if isinstance(group,list): versions.extend(v for v in group if isinstance(v,str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}",v))
+ return sorted(set(versions),key=lambda v:tuple(int(x) for x in v.split(".")),reverse=True)[:40]
+@app.get("/api/software/paper/versions")
+def paper_version_list():
+ try: return jsonify(versions=paper_versions())
+ except Exception as e: return jsonify(error="Could not load Paper versions: "+str(e)),502
+@app.post("/api/software/paper/install")
+def paper_install():
+ if any(alive(PAPER,w["id"]) or alive(BRIDGE,w["id"]) for w in worlds()):
+  return jsonify(error="Stop every world before installing or replacing the shared Paper server JAR."),409
+ version=str((request.get_json(silent=True) or {}).get("version","")).strip()
+ if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}",version): return jsonify(error="Choose a valid Minecraft version."),400
+ try:
+  if version not in paper_versions(): return jsonify(error="That Paper version is not currently listed by PaperMC."),400
+  builds=paper_json(PAPER_API+"/projects/paper/versions/"+version+"/builds?channel=STABLE")
+  if not isinstance(builds,list): raise RuntimeError("PaperMC returned invalid build metadata.")
+  build=next((b for b in builds if isinstance(b,dict) and b.get("channel")=="STABLE" and isinstance(b.get("downloads"),dict) and isinstance(b["downloads"].get("server:default"),dict)),None)
+  if not build: return jsonify(error="No stable Paper build is available for Minecraft "+version+"."),409
+  asset=build["downloads"]["server:default"]; url=asset.get("url",""); expected=asset.get("checksums",{}).get("sha256","")
+  if not isinstance(url,str) or not url.startswith("https://fill-data.papermc.io/") or not re.fullmatch(r"[a-fA-F0-9]{64}",str(expected)):
+   raise RuntimeError("PaperMC download metadata failed its security checks.")
+  req=urllib.request.Request(url,headers={"User-Agent":PAPER_UA,"Accept-Encoding":"identity"})
+  digest=hashlib.sha256(); total=0
+  fd,tmpname=tempfile.mkstemp(prefix=".paper-",suffix=".jar",dir=JARS)
+  try:
+   with os.fdopen(fd,"wb") as out,urllib.request.urlopen(req,timeout=60) as response:
+    if response.status!=200: raise RuntimeError("PaperMC download failed.")
+    while True:
+     chunk=response.read(1024*1024)
+     if not chunk: break
+     total+=len(chunk)
+     if total>250*1024*1024: raise RuntimeError("Paper download exceeded the 250 MB safety limit.")
+     digest.update(chunk); out.write(chunk)
+    out.flush(); os.fsync(out.fileno())
+   if total<1000000 or digest.hexdigest().lower()!=expected.lower():
+    raise RuntimeError("Paper JAR failed its SHA-256 verification; existing installation was left untouched.")
+   target=JARS/"paper.jar"
+   if target.exists():
+    backup=JARS/("paper.jar.backup-"+time.strftime("%Y%m%d-%H%M%S"))
+    shutil.copy2(target,backup)
+   os.replace(tmpname,target)
+  finally:
+   Path(tmpname).unlink(missing_ok=True)
+  return jsonify(ok=True,message="Installed verified Paper "+version+" build "+str(build.get("id"))+".",version=version,build=build.get("id"),sha256=expected)
+ except urllib.error.HTTPError as e: return jsonify(error="PaperMC download service returned HTTP "+str(e.code)+". Try again later."),502
+ except Exception as e: return jsonify(error="Paper install failed: "+str(e)),502
 @app.get("/api/worlds")
 def listworlds(): return jsonify(worlds=worlds(),assets=assets_state())
 @app.post("/api/worlds")
@@ -213,6 +311,10 @@ def launch_bridge(slug):
  dest=p/"edugeyser"; dest.mkdir(exist_ok=True)
  shutil.copy2(JARS/"EduGeyser-Standalone.jar",dest/"EduGeyser-Standalone.jar")
  shutil.copy2(JARS/"key.pem",dest/"key.pem")
+ # Floodgate and EduGeyser must use the exact same key pair.
+ floodgate_dir=plugins/"floodgate"
+ floodgate_dir.mkdir(parents=True,exist_ok=True)
+ shutil.copy2(JARS/"key.pem",floodgate_dir/"key.pem")
  cfg=yaml.safe_load((JARS/"edugeyser-config.yml").read_text())
  cfg.setdefault("java",{})["address"]="127.0.0.1"; cfg["java"]["port"]=m["port"]
  cfg.setdefault("bedrock",{})["address"]="0.0.0.0"; cfg["bedrock"]["port"]=m["bedrock_port"]
@@ -276,22 +378,35 @@ def stop(slug):
     try: g.terminate()
     except Exception: pass
   p=PAPER.get(slug)
-  if not p or p.poll() is not None: return jsonify(ok=True,message="EduGeyser stopped; Paper was already stopped.")
+  if not p or p.poll() is not None: return jsonify(ok=True,message="The server was already stopped.")
   try: p.stdin.write("stop\n"); p.stdin.flush()
   except Exception as e: return jsonify(error=str(e)),500
- return jsonify(ok=True,message="EduGeyser stopped; Paper graceful save/stop sent.")
+ return jsonify(ok=True,message="Education bridge stopped; server graceful save/stop sent.")
 @app.post("/api/worlds/<slug>/command")
 def command(slug):
  cmd=str((request.get_json(silent=True) or {}).get("command","")).strip()
  if not cmd or len(cmd)>300 or any(c in cmd for c in "\r\n\0"): return jsonify(error="Enter one command (max 300 characters)."),400
  p=PAPER.get(slug)
- if not p or p.poll() is not None: return jsonify(error="Paper is not running."),409
+ if not p or p.poll() is not None: return jsonify(error="The server is not running."),409
  p.stdin.write(cmd+"\n"); p.stdin.flush(); return jsonify(ok=True)
 @app.get("/api/worlds/<slug>/logs")
 def logs(slug):
  try: folder(slug)
  except Exception: return jsonify(error="Invalid world ID."),400
- return jsonify(paper=LOGS.get(slug,{}).get("paper",[])[-300:],bridge=LOGS.get(slug,{}).get("bridge",[])[-300:])
+ with LOCK:
+  current=LOGS.get(slug,{"paper":[],"bridge":[]})
+  result={"paper":list(current.get("paper",[]))[-300:],"bridge":list(current.get("bridge",[]))[-300:]}
+ if not result["paper"] or not result["bridge"]:
+  try:
+   root=folder(slug)
+   for key,name in (("paper","server.log"),("bridge","bridge.log")):
+    if not result[key]:
+     path=root/"logs"/name
+     if path.is_file():
+      lines=path.read_text(encoding="utf-8",errors="replace").splitlines()[-300:]
+      result[key]=[line[11:] if len(line)>11 and line[4:5]=="-" else line for line in lines]
+  except OSError: pass
+ return jsonify(paper=result["paper"],bridge=result["bridge"])
 @app.post("/api/worlds/<slug>/plugins")
 def plugins(slug):
  try: p,m=meta(slug)
@@ -323,6 +438,8 @@ def download(slug):
 def bridge_start(slug):
  try: p,m=meta(slug)
  except Exception: return jsonify(error="World not found."),404
+ if m.get("type")=="forge" or (p/"run.sh").is_file():
+  return jsonify(error="The Paper Standalone Education bridge cannot be attached to a Forge world. Forge requires the separate ViaProxy + EduGeyser-ViaProxy integration."),409
  if not alive(PAPER,slug): return jsonify(error="Start Paper first."),409
  try:
   with socket.create_connection(("127.0.0.1",m["port"]),timeout=1): pass

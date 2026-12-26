@@ -74,6 +74,19 @@ class ManagerApiTests(unittest.TestCase):
         response = self.client.get("/api/session", base_url="http://127.0.0.1:8765")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["token"], "test-secret")
+        remote = self.client.get("/api/session", base_url="http://127.0.0.1:8765", environ_base={"REMOTE_ADDR": "192.0.2.10"})
+        self.assertEqual(remote.status_code, 403)
+
+    def test_desktop_connection_hub_is_served(self):
+        import importlib
+        import types
+        import sys
+        from unittest.mock import patch
+        with patch.dict(sys.modules, {"webview": types.SimpleNamespace()}):
+            importlib.import_module("desktop")
+        response = self.client.get("/desktop")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Remote server", response.data)
 
     def test_static_dashboard_and_cors(self):
         page = self.client.get("/")
@@ -193,6 +206,52 @@ class ManagerApiTests(unittest.TestCase):
             downloaded = self.client.post("/api/update/download", headers=self.headers)
         self.assertEqual(downloaded.status_code, 200)
         self.assertEqual((self.root / "MinecraftServerManager-update.exe").read_bytes(), payload)
+
+    def test_desktop_update_download_uses_desktop_asset(self):
+        payload = b"desktop exe payload"
+        digest = hashlib.sha256(payload).hexdigest()
+        release = {"assets": [{"name": "BlockPilotDesktop.exe",
+                               "browser_download_url": "https://example.invalid/desktop.exe",
+                               "digest": "sha256:" + digest}]}
+        manager.app.config["DESKTOP_MODE"] = True
+        try:
+            with patch.object(manager, "BASE", self.root), patch("app.requests.get", side_effect=[FakeResponse(release), FakeResponse(content=payload)]):
+                response = self.client.post("/api/update/download", headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual((self.root / "BlockPilotDesktop-update.exe").read_bytes(), payload)
+        finally:
+            manager.app.config.pop("DESKTOP_MODE", None)
+
+    def test_desktop_close_sends_graceful_shutdown_commands(self):
+        import importlib
+        import types
+        import sys
+        from unittest.mock import patch
+        with patch.dict(sys.modules, {"webview": types.SimpleNamespace()}):
+            desktop = importlib.import_module("desktop")
+
+        class ClosableProcess:
+            def __init__(self):
+                self.stdin = FakeStdin()
+                self.returncode = None
+            def poll(self):
+                return self.returncode
+            def wait(self, timeout=None):
+                self.returncode = 0
+                return 0
+
+        geyser, paper = ClosableProcess(), ClosableProcess()
+        manager.processes.update(geyser=geyser, paper=paper)
+        desktop.shutdown_managed_servers()
+        self.assertEqual(geyser.stdin.commands, ["geyser shutdown\n"])
+        self.assertEqual(paper.stdin.commands, ["stop\n"])
+
+    def test_paper_version_discovery(self):
+        versions = ["1.21.11", "1.21.10"]
+        with patch.object(manager, "paper_versions", return_value=versions):
+            response = self.client.get("/api/software/paper/versions", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["versions"], versions)
 
     def test_load_config_creates_defaults_and_strong_token(self):
         config_path = self.root / "isolated-config.json"
