@@ -29,11 +29,12 @@ def main() -> None:
     thread = threading.Thread(target=server.serve_forever, name="BlockPilotAPI", daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{port}/desktop"
+    health_url = f"http://127.0.0.1:{port}/api/health"
 
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(url + "api/health", timeout=0.5) as response:
+            with urllib.request.urlopen(health_url, timeout=0.5) as response:
                 if response.status == 200:
                     break
         except Exception:
