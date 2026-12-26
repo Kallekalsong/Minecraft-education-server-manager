@@ -19,9 +19,27 @@ os.environ.setdefault("BLOCKPILOT_HOME", str(data_home / "blockpilot"))
 os.environ.setdefault("BLOCKPILOT_PORT", "8765")
 
 import webview
+from flask import jsonify
 from werkzeug.serving import make_server
 
 import app as manager
+
+
+@manager.app.get("/api/desktop/setup-code")
+def desktop_setup_code():
+    if request_remote_is_local():
+        if manager.account() is not None:
+            return jsonify(error="Administrator account already exists."), 404
+        try:
+            return jsonify(setup_code=manager.SETUPFILE.read_text(encoding="utf-8").strip())
+        except OSError:
+            return jsonify(error="First-run setup code is unavailable."), 404
+    return jsonify(error="Local desktop access only."), 403
+
+
+def request_remote_is_local() -> bool:
+    from flask import request
+    return request.remote_addr in ("127.0.0.1", "::1")
 
 
 def main() -> None:
