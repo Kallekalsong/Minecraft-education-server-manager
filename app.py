@@ -210,7 +210,7 @@ def upload_world_file(slug):
         info=world_info(path);kind="mods" if info["type"]=="forge" else "plugins";running=world_alive(slug)
     if running:return jsonify(error="Stop this world before changing its mods or plugins."),409
     f=request.files.get("file")
-    if not f or not f.filename or Path(f.filename).name!=f.filename or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,180}\\.jar",f.filename,re.I):return jsonify(error="Choose a valid .jar file."),400
+    if not f or not f.filename or Path(f.filename).name!=f.filename or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,180}\.jar",f.filename,re.I):return jsonify(error="Choose a valid .jar file."),400
     folder=path/kind;folder.mkdir(parents=True,exist_ok=True);target=folder/f.filename
     if target.exists():return jsonify(error="A file with that name already exists."),409
     f.save(target)
