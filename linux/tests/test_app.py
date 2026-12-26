@@ -116,6 +116,14 @@ class Tests(unittest.TestCase):
   w=self.create("Logs Test",25682).json["world"]
   self.assertEqual(self.client.get(f"/api/worlds/{w['id']}/logs",headers=self.h).status_code,200)
   self.assertEqual(self.client.get("/api/worlds/invalid!/logs",headers=self.h).status_code,400)
+ def test_console_logs_survive_manager_restart(self):
+  w=self.create("Persistent Logs",25683).json["world"]
+  self.app.addlog(w["id"],"A saved server log line")
+  self.app.LOGS.pop(w["id"],None)
+  response=self.client.get(f"/api/worlds/{w['id']}/logs",headers=self.h)
+  self.assertEqual(response.status_code,200)
+  self.assertTrue(any("A saved server log line" in line for line in response.json["paper"]))
+  self.assertTrue((self.app.folder(w["id"])/"logs"/"server.log").is_file())
  def test_command_validation(self):
   w=self.create("Command Test",25683).json["world"]
   self.assertEqual(self.client.post(f"/api/worlds/{w['id']}/command",headers=self.h,json={"command":""}).status_code,400)
