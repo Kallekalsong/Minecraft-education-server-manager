@@ -243,8 +243,8 @@ class ManagerApiTests(unittest.TestCase):
         geyser, paper = ClosableProcess(), ClosableProcess()
         manager.processes.update(geyser=geyser, paper=paper)
         desktop.shutdown_managed_servers()
-        self.assertEqual(geyser.stdin.commands, ["geyser shutdown\\n"])
-        self.assertEqual(paper.stdin.commands, ["stop\\n"])
+        self.assertEqual(geyser.stdin.commands, ["geyser shutdown\n"])
+        self.assertEqual(paper.stdin.commands, ["stop\n"])
 
     def test_paper_version_discovery(self):
         versions = ["1.21.11", "1.21.10"]
