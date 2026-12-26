@@ -137,9 +137,21 @@ def worlds():
   except Exception: pass
  return sorted(out,key=lambda x:x.get("created",""))
 def addlog(slug,line,bridge=False):
+ stamp=time.strftime("%Y-%m-%d %H:%M:%S")
+ entry=stamp+"  "+line.rstrip()
  with LOCK:
   bucket=LOGS.setdefault(slug,{"paper":[],"bridge":[]})["bridge" if bridge else "paper"]
   bucket.append(time.strftime("%H:%M:%S")+"  "+line.rstrip()); del bucket[:-500]
+  try:
+   root=folder(slug); logdir=root/"logs"; logdir.mkdir(exist_ok=True)
+   logfile=logdir/("bridge.log" if bridge else "server.log")
+   if logfile.exists() and logfile.stat().st_size>5*1024*1024:
+    rotated=logfile.with_suffix(logfile.suffix+".1")
+    rotated.unlink(missing_ok=True); os.replace(logfile,rotated)
+   with logfile.open("a",encoding="utf-8") as stream:
+    stream.write(entry+"\\n")
+  except (OSError,ValueError):
+   pass
 def pump(slug,p,bridge=False):
  try:
   for line in iter(p.stdout.readline,""): addlog(slug,line,bridge)
@@ -354,7 +366,20 @@ def command(slug):
 def logs(slug):
  try: folder(slug)
  except Exception: return jsonify(error="Invalid world ID."),400
- return jsonify(paper=LOGS.get(slug,{}).get("paper",[])[-300:],bridge=LOGS.get(slug,{}).get("bridge",[])[-300:])
+ with LOCK:
+  current=LOGS.get(slug,{"paper":[],"bridge":[]})
+  result={"paper":list(current.get("paper",[]))[-300:],"bridge":list(current.get("bridge",[]))[-300:]}
+ if not result["paper"] or not result["bridge"]:
+  try:
+   root=folder(slug)
+   for key,name in (("paper","server.log"),("bridge","bridge.log")):
+    if not result[key]:
+     path=root/"logs"/name
+     if path.is_file():
+      lines=path.read_text(encoding="utf-8",errors="replace").splitlines()[-300:]
+      result[key]=[line[11:] if len(line)>11 and line[4:5]=="-" else line for line in lines]
+  except OSError: pass
+ return jsonify(paper=result["paper"],bridge=result["bridge"])
 @app.post("/api/worlds/<slug>/plugins")
 def plugins(slug):
  try: p,m=meta(slug)
