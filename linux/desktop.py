@@ -37,7 +37,15 @@ def desktop_setup_code():
     return jsonify(error="Local desktop access only."), 403
 
 
-@manager.app.get("/desktop")\ndef desktop_home():\n    return send_file(Path(__file__).parent / "desktop-home.html")\n\n\ndef request_remote_is_local() -> bool:
+@manager.app.get("/desktop")
+def desktop_home():
+    page = Path(__file__).parent / "desktop-home.html"
+    if not page.is_file():
+        page = Path(__file__).resolve().parents[1] / "desktop" / "home.html"
+    return send_file(page)
+
+
+def request_remote_is_local() -> bool:
     from flask import request
     return request.remote_addr in ("127.0.0.1", "::1")
 
