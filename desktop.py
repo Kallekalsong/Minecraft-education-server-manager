@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import threading
 import time
 import webbrowser
@@ -16,6 +17,34 @@ import pystray
 from PIL import Image, ImageDraw
 
 import app as manager
+
+
+def shutdown_managed_servers(timeout: float = 90.0) -> bool:
+    """Ask managed Minecraft processes to stop, then wait without force-killing."""
+    active = []
+    for which in ("geyser", "paper"):
+        process = manager.processes.get(which)
+        if process and process.poll() is None:
+            try:
+                process.stdin.write("geyser shutdown\\n" if which == "geyser" else "stop\\n")
+                process.stdin.flush()
+                active.append(process)
+            except Exception as exc:
+                manager.addlog(which, f"Could not send graceful shutdown: {exc}")
+
+    deadline = time.monotonic() + max(0.0, timeout)
+    stopped = True
+    for process in active:
+        try:
+            process.wait(timeout=max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            stopped = False
+        except Exception:
+            stopped = False
+    return stopped and not any(
+        process and process.poll() is None
+        for process in manager.processes.values()
+    )
 
 
 class DesktopApp:
@@ -241,22 +270,12 @@ class DesktopApp:
         self.info.set("Sending graceful shutdown commands…")
 
     def _stop_worker(self) -> None:
-        for which in ("geyser", "paper"):
-            process = manager.processes.get(which)
-            if process and process.poll() is None:
-                try:
-                    process.stdin.write("geyser shutdown\n" if which == "geyser" else "stop\n")
-                    process.stdin.flush()
-                except Exception as exc:
-                    manager.addlog(which, f"Could not send graceful shutdown: {exc}")
-        deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
-            if not any(p and p.poll() is None for p in manager.processes.values()):
-                self.root.after(0, lambda: self.info.set("All managed Minecraft services stopped safely."))
-                self.notify("All Minecraft services stopped.")
-                return
-            time.sleep(0.5)
-        self.notify("Shutdown is still in progress. No process was force-killed.")
+        stopped = shutdown_managed_servers(timeout=90)
+        if stopped:
+            self.root.after(0, lambda: self.info.set("All managed Minecraft services stopped safely."))
+            self.notify("All Minecraft services stopped.")
+        else:
+            self.notify("Shutdown is still in progress. No process was force-killed.")
 
     def send_command(self) -> None:
         command = self.command_entry.get().strip()
@@ -339,19 +358,9 @@ class DesktopApp:
         threading.Thread(target=self._exit_worker, name="BlockPilotExit", daemon=True).start()
 
     def _exit_worker(self) -> None:
-        for which in ("geyser", "paper"):
-            process = manager.processes.get(which)
-            if process and process.poll() is None:
-                try:
-                    process.stdin.write("geyser shutdown\n" if which == "geyser" else "stop\n")
-                    process.stdin.flush()
-                except Exception:
-                    pass
-        deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
-            if not any(p and p.poll() is None for p in manager.processes.values()):
-                break
-            time.sleep(0.5)
+        stopped = shutdown_managed_servers(timeout=90)
+        if not stopped:
+            self.notify("Some Minecraft services are still shutting down. BlockPilot will exit without force-killing them.")
         self.root.after(0, self._finish_exit)
 
     def _finish_exit(self) -> None:
