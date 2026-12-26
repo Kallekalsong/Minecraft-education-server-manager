@@ -1,0 +1,53 @@
+name: Windows companion checks
+on:
+  push:
+    paths:
+      - "app.py"
+      - "docs/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/windows-tests.yml"
+  pull_request:
+    paths:
+      - "app.py"
+      - "docs/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/windows-tests.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Python syntax
+        run: python -m compileall -q app.py
+      - name: Windows companion API tests
+        run: python -m unittest discover -s tests -v
+      - name: Dashboard JavaScript syntax
+        run: node --check docs/app.js
+      - name: Build Windows executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name MinecraftServerManager --add-data "docs;docs" app.py
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist/MinecraftServerManager.exe")) {
+            throw "PyInstaller did not produce the Windows executable."
+          }
+          Get-Item "dist/MinecraftServerManager.exe" | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlockPilot-Windows-EXE-validation
+          path: dist/MinecraftServerManager.exe
+          if-no-files-found: error
