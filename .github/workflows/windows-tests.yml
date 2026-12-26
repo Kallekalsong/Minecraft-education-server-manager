@@ -42,7 +42,7 @@ jobs:
       - name: Build Windows executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name MinecraftServerManager --add-data "docs;docs" app.py
       - name: Build Windows desktop application
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name BlockPilotDesktop --collect-all webview --add-data "docs;docs" desktop.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name BlockPilotDesktop --collect-all webview --add-data "docs;docs" --add-data "desktop;desktop" desktop.py
       - name: Verify executable
         shell: pwsh
         run: |
