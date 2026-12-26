@@ -18,7 +18,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements-desktop.txt
       - name: Validate Python syntax
-        run: python -m compileall -q app.py
+        run: python -m compileall -q app.py desktop.py
       - name: Run API regression tests
         run: python -m unittest discover -s tests -v
       - name: Validate dashboard JavaScript
@@ -33,7 +33,7 @@ jobs:
       - name: Build executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name MinecraftServerManager --add-data "docs;docs" app.py
       - name: Build standalone desktop application
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name BlockPilotDesktop --collect-all webview --add-data "docs;docs" --distpath dist-desktop --workpath build-desktop desktop.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name BlockPilotDesktop --collect-all webview --add-data "docs;docs" --add-data "desktop;desktop" --distpath dist-desktop --workpath build-desktop desktop.py
       - name: Generate SHA-256 checksums
         shell: pwsh
         run: |
