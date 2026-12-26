@@ -1,10 +1,10 @@
-import os, sys, json, secrets, threading, subprocess, time, re, hashlib, webbrowser
+import os, sys, json, secrets, threading, subprocess, time, re, hashlib, webbrowser, tempfile, shutil
 from pathlib import Path
 from queue import Queue, Empty
 from flask import Flask, request, jsonify, send_from_directory
 import requests
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 REPO = "Kallekalsong/Minecraft-education-server-manager"
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
 RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE))
@@ -82,6 +82,65 @@ def health(): return jsonify(ok=True,version=APP_VERSION)
 def session():
     if request.host not in ("127.0.0.1:8765","localhost:8765"): return jsonify(error="Local session only"),403
     return jsonify(token=cfg["token"])
+
+PAPER_API="https://fill.papermc.io/v3"
+PAPER_UA="BlockPilot/1.1.0 (https://github.com/Kallekalsong/Minecraft-education-server-manager)"
+def paper_api_json(url):
+    response=requests.get(url,headers={"User-Agent":PAPER_UA,"Accept":"application/json"},timeout=20)
+    response.raise_for_status()
+    return response.json()
+def paper_versions():
+    data=paper_api_json(PAPER_API+"/projects/paper")
+    groups=data.get("versions",{})
+    versions=[v for group in groups.values() if isinstance(group,list) for v in group if isinstance(v,str) and re.fullmatch(r"[0-9]+(?:\\.[0-9]+){1,3}",v)] if isinstance(groups,dict) else []
+    return sorted(set(versions),key=lambda v:tuple(int(x) for x in v.split(".")),reverse=True)[:50]
+@app.get("/api/software/paper/versions")
+def paper_version_list():
+    try:return jsonify(versions=paper_versions())
+    except Exception as e:return jsonify(error="Could not load Paper versions: "+str(e)),502
+@app.post("/api/software/paper/install")
+def paper_install():
+    folder=Path(cfg["server_dir"]).resolve()
+    if alive("paper") or alive("geyser") or port_open(25565) or port_open(19132) or udp_port_in_use(19132):
+        return jsonify(error="Stop Paper and EduGeyser completely before installing or replacing Paper."),409
+    version=str((request.get_json(silent=True) or {}).get("version","")).strip()
+    if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+){1,3}",version):return jsonify(error="Choose a valid Minecraft version."),400
+    try:
+        if version not in paper_versions():return jsonify(error="That Paper version is not listed by PaperMC."),400
+        builds=paper_api_json(PAPER_API+"/projects/paper/versions/"+version+"/builds")
+        build=next((b for b in builds if isinstance(b,dict) and b.get("channel")=="STABLE" and isinstance(b.get("downloads",{}).get("server:default"),dict)),None) if isinstance(builds,list) else None
+        if not build:return jsonify(error="No stable Paper build is available for this version."),409
+        asset=build["downloads"]["server:default"];url=asset.get("url","");expected=asset.get("checksums",{}).get("sha256","")
+        from urllib.parse import urlparse
+        if urlparse(url).scheme!="https" or urlparse(url).hostname!="fill-data.papermc.io" or not re.fullmatch(r"[a-fA-F0-9]{64}",str(expected)):
+            raise RuntimeError("PaperMC download metadata failed its security checks.")
+        folder.mkdir(parents=True,exist_ok=True);target=folder/"paper.jar"
+        fd,tmp=tempfile.mkstemp(prefix=".paper-",suffix=".jar",dir=folder);digest=hashlib.sha256();total=0
+        try:
+            with os.fdopen(fd,"wb") as out:
+                response=requests.get(url,headers={"User-Agent":PAPER_UA,"Accept-Encoding":"identity"},timeout=90,stream=True)
+                response.raise_for_status()
+                for chunk in response.iter_content(1024*1024):
+                    if not chunk:continue
+                    total+=len(chunk)
+                    if total>250*1024*1024:raise RuntimeError("Paper download exceeded the 250 MB safety limit.")
+                    digest.update(chunk);out.write(chunk)
+                out.flush();os.fsync(out.fileno())
+            if total<1000000 or digest.hexdigest().lower()!=expected.lower():
+                raise RuntimeError("Paper JAR failed SHA-256 verification; existing installation was not changed.")
+            if target.exists():
+                backup=folder/("paper.jar.backup-"+time.strftime("%Y%m%d-%H%M%S"))
+                shutil.copy2(target,backup)
+            os.replace(tmp,target)
+        finally:
+            try:os.unlink(tmp)
+            except FileNotFoundError:pass
+        cfg["paper_jar"]="paper.jar"
+        CONFIG_FILE.write_text(json.dumps(cfg,indent=2),encoding="utf-8")
+        return jsonify(ok=True,message="Installed verified Paper "+version+" build "+str(build.get("id"))+".",version=version,build=build.get("id"),sha256=expected)
+    except requests.RequestException as e:return jsonify(error="PaperMC download failed: "+str(e)),502
+    except Exception as e:return jsonify(error="Paper install failed: "+str(e)),502
+
 @app.get("/api/status")
 def status():
     with lock: return jsonify(version=APP_VERSION,paper=alive("paper"),geyser=alive("geyser"),paper_external=(not alive("paper") and port_open(25565)),geyser_external=(not alive("geyser") and (port_open(19132) or udp_port_in_use(19132))),paper_ready=port_open(25565),geyser_ready=(port_open(19132) and udp_port_in_use(19132)),players=[],logs={k:v[-100:] for k,v in logs.items()},server_dir=cfg["server_dir"])
