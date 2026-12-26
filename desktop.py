@@ -6,6 +6,7 @@ available by running app.py directly.
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 import urllib.request
@@ -13,6 +14,8 @@ import urllib.request
 import webview
 from flask import send_file
 from werkzeug.serving import make_server
+
+os.environ["BLOCKPILOT_DESKTOP"] = "1"
 
 import app as manager
 
