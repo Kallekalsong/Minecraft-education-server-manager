@@ -74,6 +74,8 @@ class ManagerApiTests(unittest.TestCase):
         response = self.client.get("/api/session", base_url="http://127.0.0.1:8765")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["token"], "test-secret")
+        remote = self.client.get("/api/session", base_url="http://127.0.0.1:8765", environ_base={"REMOTE_ADDR": "192.0.2.10"})
+        self.assertEqual(remote.status_code, 403)
 
     def test_static_dashboard_and_cors(self):
         page = self.client.get("/")
