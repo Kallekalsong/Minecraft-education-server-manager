@@ -21,9 +21,19 @@ BlockPilot is a cross-platform Minecraft server manager with **four editions**: 
 | **Updates** | Check GitHub Releases, download the latest EXE, and verify its SHA-256 checksum before accepting it. |
 | **Web dashboard** | Use the included dashboard locally or publish its static files with GitHub Pages. |
 
-## Editions\n\n| Platform | Hosted edition | Standalone desktop edition |\n| --- | --- | --- |\n| **Windows** | `MinecraftServerManager.exe` starts the local web service and opens the dashboard in your browser. | `BlockPilotDesktop.exe` opens the same dashboard inside its own application window. |\n| **Linux** | `linux/install.sh` installs the headless systemd web service for browser and remote access. | `linux/install-desktop.sh` installs a native application-menu launcher that opens the Linux dashboard in its own window. |\n\nThe Linux hosted service remains headless and can be controlled remotely over a trusted LAN or Tailscale connection. The Linux desktop edition uses a separate per-user data directory (`~/.local/share/blockpilot`) and does not replace or stop the hosted service (`/var/lib/blockpilot`). The Windows desktop edition also runs a loopback-only local service behind its application window; it does not expose a network listener.\n\n## 🖥️ Requirements
+## Editions
 
-- Windows 10 or Windows 11 for either Windows executable.\n- Ubuntu desktop with GTK 3 and WebKitGTK 4.1 for the Linux desktop launcher.
+| Platform | Hosted edition | Standalone desktop edition |
+| --- | --- | --- |
+| **Windows** | `MinecraftServerManager.exe` starts the local web service and opens the dashboard in your browser. | `BlockPilotDesktop.exe` opens the same dashboard inside its own application window. |
+| **Linux** | `linux/install.sh` installs the headless systemd web service for browser and remote access. | `linux/install-desktop.sh` installs a native application-menu launcher that opens the Linux dashboard in its own window. |
+
+The Linux hosted service remains headless and can be controlled remotely over a trusted LAN or Tailscale connection. The Linux desktop edition uses a separate per-user data directory (`~/.local/share/blockpilot`) and does not replace or stop the hosted service (`/var/lib/blockpilot`). The Windows desktop edition also runs a loopback-only local service behind its application window; it does not expose a network listener.
+
+## 🖥️ Requirements
+
+- Windows 10 or Windows 11 for either Windows executable.
+- Ubuntu desktop with GTK 3 and WebKitGTK 4.1 for the Linux desktop launcher.
 - Java installed. The default configuration points to an Eclipse Temurin JDK 25 installation.
 - A working Paper server JAR.
 - EduGeyser Standalone, configured to use the matching Floodgate key.
@@ -31,7 +41,9 @@ BlockPilot is a cross-platform Minecraft server manager with **four editions**: 
 
 BlockPilot is a **management dashboard**, not a Minecraft server distribution. The Windows companion can now download stable Paper builds directly from PaperMC and verify their SHA-256 checksum. EduGeyser, EduFloodgate and plugin installation still require their own compatible platform packages.
 
-## 🚀 Quick start\n\nDownload the latest release and choose the edition that matches how you want to use BlockPilot. On Ubuntu, install the hosted service with `sudo bash linux/install.sh`; for a separate desktop app, run `bash linux/install-desktop.sh` from the repository’s `linux` folder. These are separate installations and do not overwrite each other.
+## 🚀 Quick start
+
+Download the latest release and choose the edition that matches how you want to use BlockPilot. On Ubuntu, install the hosted service with `sudo bash linux/install.sh`; for a separate desktop app, run `bash linux/install-desktop.sh` from the repository’s `linux` folder. These are separate installations and do not overwrite each other.
 
 ### 1. Prepare your server
 
