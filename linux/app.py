@@ -67,8 +67,23 @@ def auth():
 def index(): return send_from_directory(WEB,"index.html")
 @app.get("/<path:p>")
 def static(p): return send_from_directory(WEB,p)
+APP_VERSION="1.1.0"
 @app.get("/api/health")
-def health(): return jsonify(ok=True,version="0.3.0")
+def health(): return jsonify(ok=True,version=APP_VERSION)
+@app.get("/api/update/check")
+def update_check():
+ try:
+  req=urllib.request.Request("https://api.github.com/repos/Kallekalsong/Minecraft-education-server-manager/releases/latest",headers={"Accept":"application/vnd.github+json","User-Agent":"BlockPilot/"+APP_VERSION})
+  with urllib.request.urlopen(req,timeout=12) as response: release=json.loads(response.read(1024*1024))
+  latest=str(release.get("tag_name","")).lstrip("v")
+  def version_key(value):
+   parts=value.split(".")
+   if not 2<=len(parts)<=4 or any(not part.isdigit() for part in parts): return ()
+   return tuple(int(part) for part in parts)
+  current_key=version_key(APP_VERSION); latest_key=version_key(latest)
+  available=bool(current_key and latest_key and latest_key>current_key)
+  return jsonify(current=APP_VERSION,latest=latest or None,update_available=available,html_url=release.get("html_url"),message="A newer BlockPilot release is available." if available else "BlockPilot is up to date.")
+ except Exception as e: return jsonify(error="Could not check BlockPilot updates: "+str(e)),502
 @app.get("/desktop")
 def desktop_home():
  page=Path(__file__).parent/"desktop-home.html"
