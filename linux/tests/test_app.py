@@ -20,6 +20,7 @@ class Tests(unittest.TestCase):
  def create(self,name,port):
   return self.client.post("/api/worlds",headers=self.h,json={"name":name,"port":port,"bedrock_port":19132+(port-25671)})
  def test_health(self):
+  self.assertEqual(self.client.get("/api/desktop/setup-code").status_code,404)
   response=self.client.get("/api/health")
   self.assertEqual(response.status_code,200)
   self.assertEqual(response.headers.get("X-Frame-Options"),"DENY")
