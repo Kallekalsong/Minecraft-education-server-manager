@@ -4,6 +4,7 @@ on:
     paths:
       - "app.py"
       - "desktop.py"
+      - "desktop/**"
       - "requirements-desktop.txt"
       - "docs/**"
       - "tests/**"
@@ -12,6 +13,9 @@ on:
   pull_request:
     paths:
       - "app.py"
+      - "desktop.py"
+      - "desktop/**"
+      - "requirements-desktop.txt"
       - "docs/**"
       - "tests/**"
       - "requirements.txt"
