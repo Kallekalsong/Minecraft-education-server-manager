@@ -27,6 +27,30 @@ class Tests(unittest.TestCase):
   response=self.client.get("/desktop")
   self.assertEqual(response.status_code,200)
   self.assertIn(b"Remote server",response.data)
+ def test_desktop_close_sends_graceful_shutdown_commands(self):
+  import importlib,types
+  from unittest.mock import patch
+  with patch.dict(sys.modules,{"webview":types.SimpleNamespace()}):
+   desktop=importlib.import_module("desktop")
+  class FakePaper:
+   def __init__(self): self.stdin=io.StringIO(); self.done=False
+   def poll(self): return 0 if self.done else None
+   def wait(self,timeout=None): self.done=True; return 0
+  class FakeBridge:
+   def __init__(self): self.signalled=False; self.done=False; self.terminated=False
+   def poll(self): return 0 if self.done else None
+   def send_signal(self,sig): self.signalled=True
+   def wait(self,timeout=None): self.done=True; return 0
+   def terminate(self): self.terminated=True; self.done=True
+  slug="desktop-shutdown-test"; paper=FakePaper(); bridge=FakeBridge()
+  self.app.PAPER[slug]=paper; self.app.BRIDGE[slug]=bridge
+  try:
+   desktop.shutdown_managed_servers()
+   self.assertEqual(paper.stdin.getvalue(),"stop\\n")
+   self.assertTrue(bridge.signalled)
+   self.assertTrue(paper.done)
+  finally:
+   self.app.PAPER.pop(slug,None); self.app.BRIDGE.pop(slug,None)
  def test_health(self):
   self.assertEqual(self.client.get("/api/desktop/setup-code").status_code,404)
   response=self.client.get("/api/health")
