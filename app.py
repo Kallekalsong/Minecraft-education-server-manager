@@ -92,7 +92,7 @@ def paper_api_json(url):
 def paper_versions():
     data=paper_api_json(PAPER_API+"/projects/paper")
     groups=data.get("versions",{})
-    versions=[v for group in groups.values() if isinstance(group,list) for v in group if isinstance(v,str) and re.fullmatch(r"[0-9]+(?:\\.[0-9]+){1,3}",v)] if isinstance(groups,dict) else []
+    versions=[v for group in groups.values() if isinstance(group,list) for v in group if isinstance(v,str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}",v)] if isinstance(groups,dict) else []
     return sorted(set(versions),key=lambda v:tuple(int(x) for x in v.split(".")),reverse=True)[:50]
 @app.get("/api/software/paper/versions")
 def paper_version_list():
@@ -104,7 +104,7 @@ def paper_install():
     if alive("paper") or alive("geyser") or port_open(25565) or port_open(19132) or udp_port_in_use(19132):
         return jsonify(error="Stop Paper and EduGeyser completely before installing or replacing Paper."),409
     version=str((request.get_json(silent=True) or {}).get("version","")).strip()
-    if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+){1,3}",version):return jsonify(error="Choose a valid Minecraft version."),400
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}",version):return jsonify(error="Choose a valid Minecraft version."),400
     try:
         if version not in paper_versions():return jsonify(error="That Paper version is not listed by PaperMC."),400
         builds=paper_api_json(PAPER_API+"/projects/paper/versions/"+version+"/builds")
