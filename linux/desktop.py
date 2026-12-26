@@ -19,7 +19,7 @@ os.environ.setdefault("BLOCKPILOT_HOME", str(data_home / "blockpilot"))
 os.environ.setdefault("BLOCKPILOT_PORT", "8765")
 
 import webview
-from flask import jsonify
+from flask import jsonify, send_file
 from werkzeug.serving import make_server
 
 import app as manager
@@ -37,7 +37,7 @@ def desktop_setup_code():
     return jsonify(error="Local desktop access only."), 403
 
 
-def request_remote_is_local() -> bool:
+@manager.app.get("/desktop")\ndef desktop_home():\n    return send_file(Path(__file__).parent / "desktop-home.html")\n\n\ndef request_remote_is_local() -> bool:
     from flask import request
     return request.remote_addr in ("127.0.0.1", "::1")
 
@@ -47,7 +47,7 @@ def main() -> None:
     port = server.server_port
     thread = threading.Thread(target=server.serve_forever, name="BlockPilotAPI", daemon=True)
     thread.start()
-    url = f"http://127.0.0.1:{port}/"
+    url = f"http://127.0.0.1:{port}/desktop"
 
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
