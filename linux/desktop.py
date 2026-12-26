@@ -24,6 +24,28 @@ from werkzeug.serving import make_server
 import app as manager
 
 
+def shutdown_managed_servers() -> None:
+    # Stop bridges first, then ask each game server to save and exit.
+    for slug, process in list(manager.BRIDGE.items()):
+        if process and process.poll() is None:
+            try:
+                process.send_signal(manager.signal.SIGINT)
+                process.wait(timeout=10)
+            except Exception:
+                try:
+                    process.terminate()
+                except Exception:
+                    pass
+    for slug, process in list(manager.PAPER.items()):
+        if process and process.poll() is None:
+            try:
+                process.stdin.write("stop\\n")
+                process.stdin.flush()
+                process.wait(timeout=60)
+            except Exception:
+                manager.addlog(slug, "Shutdown is taking longer than 60 seconds; BlockPilot will not force-kill the server.")
+
+
 def main() -> None:
     server = make_server("127.0.0.1", 0, manager.app, threaded=True)
     port = server.server_port
@@ -55,6 +77,7 @@ def main() -> None:
         )
         webview.start(debug=False)
     finally:
+        shutdown_managed_servers()
         server.shutdown()
         thread.join(timeout=3)
 
