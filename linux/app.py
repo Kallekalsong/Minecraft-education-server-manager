@@ -54,7 +54,7 @@ def security_headers(response):
  return response
 @app.before_request
 def auth():
- if not request.path.startswith("/api/") or request.path in ("/api/health","/api/auth/status","/api/auth/setup","/api/auth/login"): return None
+ if not request.path.startswith("/api/") or request.path in ("/api/health","/api/auth/status","/api/auth/setup","/api/auth/login","/api/desktop/setup-code"): return None
  data=account()
  if not session_valid(data):
   session.clear()
