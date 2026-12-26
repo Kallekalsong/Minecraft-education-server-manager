@@ -1,4 +1,4 @@
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];let api=(localStorage.bpApi||"http://127.0.0.1:8765").replace(/\/+$/,""),token=localStorage.bpToken||"",state={};
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];let api=(localStorage.bpApi||(["127.0.0.1","localhost"].includes(location.hostname)?location.origin:"http://127.0.0.1:8765")).replace(/\/+$/,""),token=localStorage.bpToken||"",state={};
 $("#apiBase").value=api;$("#token").value=token;
 async function autoConnect(){try{const u=new URL(api);if(!["127.0.0.1","localhost"].includes(u.hostname))return;const r=await fetch(u.origin+"/api/session");if(!r.ok)return;const d=await r.json();if(d.token){token=d.token;$("#token").value=token;localStorage.bpToken=token}}catch(e){}}autoConnect();
 function toast(t){let x=$("#toast");x.textContent=t;x.classList.add("show");setTimeout(()=>x.classList.remove("show"),2800)}
