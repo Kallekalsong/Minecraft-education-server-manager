@@ -27,9 +27,9 @@ jobs:
       - name: Set build version
         shell: pwsh
         run: |
-          $version = "1.1.${{ github.run_number }}"
+          $version = (Get-Content version.txt -Raw).Trim()
           $source = Get-Content app.py -Raw
-          $source = $source.Replace('APP_VERSION = "1.1.0"', "APP_VERSION = `"$version`"")
+          $source = [regex]::Replace($source, 'APP_VERSION = "[^"]+"', "APP_VERSION = `"$version`"", 1)
           Set-Content app.py $source -NoNewline
       - name: Build Windows Hosted edition
         run: pyinstaller --noconfirm --clean --onefile --windowed --name MinecraftServerManager --add-data "docs;docs" app.py
@@ -75,8 +75,9 @@ jobs:
           from pathlib import Path
           path = Path("linux/app.py")
           source = path.read_text()
+          version = Path("version.txt").read_text().strip()
           old = 'APP_VERSION="1.1.0"'
-          new = 'APP_VERSION="1.1.${{ github.run_number }}"'
+          new = f'APP_VERSION="{version}"'
           if old not in source:
               raise SystemExit("Expected Linux APP_VERSION marker was not found")
           path.write_text(source.replace(old, new, 1))
@@ -132,9 +133,9 @@ jobs:
       - name: Publish four-edition release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.${{ github.run_number }}
+          tag_name: v1.2.0
           target_commitish: main
-          name: BlockPilot v1.1.${{ github.run_number }}
+          name: BlockPilot v1.2.0
           files: |
             release/MinecraftServerManager.exe
             release/MinecraftServerManager.exe.sha256
