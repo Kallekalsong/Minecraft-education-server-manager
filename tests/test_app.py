@@ -194,6 +194,44 @@ class ManagerApiTests(unittest.TestCase):
         self.assertEqual(downloaded.status_code, 200)
         self.assertEqual((self.root / "MinecraftServerManager-update.exe").read_bytes(), payload)
 
+    def test_paper_version_discovery(self):
+        with patch.object(manager, "paper_versions", return_value=["26.3", "1.21.11"]):
+            response = self.client.get("/api/software/paper/versions", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["versions"], ["26.3", "1.21.11"])
+
+    def test_paper_installer_rejects_invalid_version(self):
+        response = self.client.post("/api/software/paper/install", json={"version": "../../bad"},
+                                    headers=self.headers)
+        self.assertEqual(response.status_code, 400)
+
+    def test_paper_installer_checks_checksum_and_preserves_previous_jar(self):
+        payload = b"paper-server-binary" * 60000
+        digest = hashlib.sha256(payload).hexdigest()
+
+        class DownloadResponse(FakeResponse):
+            def iter_content(self, chunk_size):
+                for offset in range(0, len(self.content), chunk_size):
+                    yield self.content[offset:offset + chunk_size]
+
+        builds = [{"id": 321, "channel": "STABLE", "downloads": {
+            "server:default": {"url": "https://fill-data.papermc.io/test.jar",
+                              "checksums": {"sha256": digest}}}}]
+        target = self.root / "paper.jar"
+        target.write_bytes(b"previous-paper")
+        with patch.object(manager, "paper_versions", return_value=["1.21.11"]), \\
+             patch.object(manager, "paper_api_json", return_value=builds), \\
+             patch.object(manager, "port_open", return_value=False), \\
+             patch.object(manager, "udp_port_in_use", return_value=False), \\
+             patch("app.requests.get", return_value=DownloadResponse(content=payload)), \\
+             patch.object(manager, "CONFIG_FILE", self.root / "config.json"):
+            response = self.client.post("/api/software/paper/install",
+                                        json={"version": "1.21.11"}, headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(), digest)
+        self.assertEqual(manager.cfg["paper_jar"], "paper.jar")
+        self.assertTrue(list(self.root.glob("paper.jar.backup-*")))
+
     def test_load_config_creates_defaults_and_strong_token(self):
         config_path = self.root / "isolated-config.json"
         with patch.object(manager, "CONFIG_FILE", config_path):
