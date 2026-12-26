@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-desktop.txt
       - name: Validate Python syntax
         run: python -m compileall -q app.py
       - name: Run API regression tests
@@ -32,11 +32,15 @@ jobs:
           Set-Content app.py $source -NoNewline
       - name: Build executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name MinecraftServerManager --add-data "docs;docs" app.py
-      - name: Generate SHA-256 checksum
+      - name: Build standalone desktop application
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name BlockPilotDesktop --collect-all webview --add-data "docs;docs" --distpath dist-desktop --workpath build-desktop desktop.py
+      - name: Generate SHA-256 checksums
         shell: pwsh
         run: |
           $hash = (Get-FileHash dist/MinecraftServerManager.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  MinecraftServerManager.exe" | Set-Content dist/MinecraftServerManager.exe.sha256
+          $desktopHash = (Get-FileHash dist-desktop/BlockPilotDesktop.exe -Algorithm SHA256).Hash.ToLower()
+          "$desktopHash  BlockPilotDesktop.exe" | Set-Content dist-desktop/BlockPilotDesktop.exe.sha256
       - name: Publish versioned release
         uses: softprops/action-gh-release@v2
         with:
@@ -46,8 +50,12 @@ jobs:
           files: |
             dist/MinecraftServerManager.exe
             dist/MinecraftServerManager.exe.sha256
+            dist-desktop/BlockPilotDesktop.exe
+            dist-desktop/BlockPilotDesktop.exe.sha256
           generate_release_notes: true
       - uses: actions/upload-artifact@v4
         with:
           name: MinecraftServerManager-Windows
-          path: dist/MinecraftServerManager.exe
+          path: |
+            dist/MinecraftServerManager.exe
+            dist-desktop/BlockPilotDesktop.exe
