@@ -19,35 +19,9 @@ os.environ.setdefault("BLOCKPILOT_HOME", str(data_home / "blockpilot"))
 os.environ.setdefault("BLOCKPILOT_PORT", "8765")
 
 import webview
-from flask import jsonify, send_file
 from werkzeug.serving import make_server
 
 import app as manager
-
-
-@manager.app.get("/api/desktop/setup-code")
-def desktop_setup_code():
-    if request_remote_is_local():
-        if manager.account() is not None:
-            return jsonify(error="Administrator account already exists."), 404
-        try:
-            return jsonify(setup_code=manager.SETUPFILE.read_text(encoding="utf-8").strip())
-        except OSError:
-            return jsonify(error="First-run setup code is unavailable."), 404
-    return jsonify(error="Local desktop access only."), 403
-
-
-@manager.app.get("/desktop")
-def desktop_home():
-    page = Path(__file__).parent / "desktop-home.html"
-    if not page.is_file():
-        page = Path(__file__).resolve().parents[1] / "desktop" / "home.html"
-    return send_file(page)
-
-
-def request_remote_is_local() -> bool:
-    from flask import request
-    return request.remote_addr in ("127.0.0.1", "::1")
 
 
 def main() -> None:
@@ -56,11 +30,12 @@ def main() -> None:
     thread = threading.Thread(target=server.serve_forever, name="BlockPilotAPI", daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{port}/desktop"
+    health_url = f"http://127.0.0.1:{port}/api/health"
 
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(url + "api/health", timeout=0.5) as response:
+            with urllib.request.urlopen(health_url, timeout=0.5) as response:
                 if response.status == 200:
                     break
         except Exception:
