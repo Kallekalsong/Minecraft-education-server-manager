@@ -46,7 +46,7 @@ class Tests(unittest.TestCase):
   self.app.PAPER[slug]=paper; self.app.BRIDGE[slug]=bridge
   try:
    desktop.shutdown_managed_servers()
-   self.assertEqual(paper.stdin.getvalue(),"stop\\n")
+   self.assertEqual(paper.stdin.getvalue(),"stop\n")
    self.assertTrue(bridge.signalled)
    self.assertTrue(paper.done)
   finally:
