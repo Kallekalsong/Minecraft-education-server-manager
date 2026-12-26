@@ -26,7 +26,7 @@ def shutdown_managed_servers(timeout: float = 90.0) -> bool:
         process = manager.processes.get(which)
         if process and process.poll() is None:
             try:
-                process.stdin.write("geyser shutdown\\n" if which == "geyser" else "stop\\n")
+                process.stdin.write("geyser shutdown\n" if which == "geyser" else "stop\n")
                 process.stdin.flush()
                 active.append(process)
             except Exception as exc:
