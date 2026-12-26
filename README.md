@@ -4,7 +4,7 @@ A Windows control center for a **Paper + EduGeyser** Minecraft server. Start and
 
 [**Download the latest Windows app**](https://github.com/Kallekalsong/Minecraft-education-server-manager/releases/latest) · [**Open the repository**](https://github.com/Kallekalsong/Minecraft-education-server-manager) · [**Report a bug**](https://github.com/Kallekalsong/Minecraft-education-server-manager/issues)
 
-> **Status:** The project has automated regression tests and a Windows EXE build. Automated tests do not replace testing against your own live Minecraft server.
+> **Status:** The project has automated regression tests and a Windows EXE build. The Windows companion and Linux dashboard now include a verified one-click Paper installer. Automated tests do not replace testing against your own live Minecraft server.
 
 ---
 
@@ -29,7 +29,7 @@ A Windows control center for a **Paper + EduGeyser** Minecraft server. Start and
 - EduGeyser Standalone, configured to use the matching Floodgate key.
 - The server files and JARs must be accessible from the Windows account running BlockPilot.
 
-BlockPilot is a **management dashboard**, not a Minecraft server distribution. It does not download, configure, or update Paper, EduGeyser, Floodgate, or plugins for you.
+BlockPilot is a **management dashboard**, not a Minecraft server distribution. The Windows companion can now download stable Paper builds directly from PaperMC and verify their SHA-256 checksum. EduGeyser, EduFloodgate and plugin installation still require their own compatible platform packages.
 
 ## 🚀 Quick start
 
