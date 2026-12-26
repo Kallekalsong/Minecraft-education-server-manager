@@ -41,14 +41,15 @@ jobs:
           "$hash  MinecraftServerManager.exe" | Set-Content dist/MinecraftServerManager.exe.sha256
           $desktopHash = (Get-FileHash dist-desktop/BlockPilotDesktop.exe -Algorithm SHA256).Hash.ToLower()
           "$desktopHash  BlockPilotDesktop.exe" | Set-Content dist-desktop/BlockPilotDesktop.exe.sha256
+      - name: Stage Windows release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist/MinecraftServerManager.exe, dist/MinecraftServerManager.exe.sha256, dist-desktop/BlockPilotDesktop.exe, dist-desktop/BlockPilotDesktop.exe.sha256 release/
       - uses: actions/upload-artifact@v4
         with:
           name: windows-editions
-          path: |
-            dist/MinecraftServerManager.exe
-            dist/MinecraftServerManager.exe.sha256
-            dist-desktop/BlockPilotDesktop.exe
-            dist-desktop/BlockPilotDesktop.exe.sha256
+          path: release/*
 
   build-linux:
     runs-on: ubuntu-latest
@@ -122,6 +123,8 @@ jobs:
             test -s "release/$file"
           done
           cd release
+          sha256sum --check MinecraftServerManager.exe.sha256
+          sha256sum --check BlockPilotDesktop.exe.sha256
           sha256sum --check BlockPilot-Linux-Hosted.tar.gz.sha256
           sha256sum --check BlockPilot-Linux-Desktop.tar.gz.sha256
       - name: Publish four-edition release
