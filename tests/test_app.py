@@ -219,6 +219,7 @@ class ManagerApiTests(unittest.TestCase):
                               "checksums": {"sha256": digest}}}}]
         target = self.root / "paper.jar"
         target.write_bytes(b"previous-paper")
+        original_paper_jar = manager.cfg["paper_jar"]
         with patch.object(manager, "paper_versions", return_value=["1.21.11"]), \\
              patch.object(manager, "paper_api_json", return_value=builds), \\
              patch.object(manager, "port_open", return_value=False), \\
@@ -231,6 +232,7 @@ class ManagerApiTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(), digest)
         self.assertEqual(manager.cfg["paper_jar"], "paper.jar")
         self.assertTrue(list(self.root.glob("paper.jar.backup-*")))
+        manager.cfg["paper_jar"] = original_paper_jar
 
     def test_load_config_creates_defaults_and_strong_token(self):
         config_path = self.root / "isolated-config.json"
