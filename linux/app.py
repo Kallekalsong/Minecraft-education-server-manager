@@ -407,6 +407,44 @@ def logs(slug):
       result[key]=[line[11:] if len(line)>11 and line[4:5]=="-" else line for line in lines]
   except OSError: pass
  return jsonify(paper=result["paper"],bridge=result["bridge"])
+@app.get("/api/worlds/<slug>/files")
+def world_files(slug):
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ forge=m.get("type")=="forge" or (p/"run.sh").is_file()
+ kind="mods" if forge else "plugins"
+ root=p/kind
+ root.mkdir(exist_ok=True)
+ files=sorted(x.name for x in root.iterdir() if x.is_file() and x.suffix.lower()==".jar")
+ return jsonify(server_type="forge" if forge else "paper",kind=kind,files=files,running=alive(PAPER,slug))
+@app.post("/api/worlds/<slug>/mods")
+def upload_mod(slug):
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ if not (m.get("type")=="forge" or (p/"run.sh").is_file()):
+  return jsonify(error="Mods can only be installed in Forge worlds. Paper worlds use plugins."),409
+ if alive(PAPER,slug): return jsonify(error="Stop this Forge world before installing or removing mods."),409
+ f=request.files.get("file")
+ if not f or not f.filename or Path(f.filename).name!=f.filename or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,180}\\.jar",f.filename,re.I):
+  return jsonify(error="Choose a valid .jar mod file."),400
+ dest=p/"mods"; dest.mkdir(exist_ok=True); target=dest/f.filename
+ if target.exists(): return jsonify(error="A mod with that filename already exists; refusing to overwrite."),409
+ f.save(target)
+ if target.stat().st_size==0: target.unlink(missing_ok=True); return jsonify(error="The uploaded mod file is empty."),400
+ return jsonify(ok=True,message="Mod uploaded to this Forge world's mods folder. Restart the world to load it.",file=f.filename)
+@app.delete("/api/worlds/<slug>/files/<kind>/<filename>")
+def delete_world_file(slug,kind,filename):
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ forge=m.get("type")=="forge" or (p/"run.sh").is_file()
+ expected="mods" if forge else "plugins"
+ if kind!=expected: return jsonify(error=f"This world manages {expected}, not {kind}."),409
+ if alive(PAPER,slug): return jsonify(error="Stop this world before removing files."),409
+ if Path(filename).name!=filename or not filename.lower().endswith(".jar"): return jsonify(error="Invalid file name."),400
+ target=p/expected/filename
+ if not target.is_file(): return jsonify(error="File not found."),404
+ target.unlink()
+ return jsonify(ok=True,message=f"Removed {filename}.")
 @app.post("/api/worlds/<slug>/plugins")
 def plugins(slug):
  try: p,m=meta(slug)
