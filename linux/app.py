@@ -69,6 +69,18 @@ def index(): return send_from_directory(WEB,"index.html")
 def static(p): return send_from_directory(WEB,p)
 @app.get("/api/health")
 def health(): return jsonify(ok=True,version="0.3.0")
+@app.get("/desktop")
+def desktop_home():
+ page=Path(__file__).parent/"desktop-home.html"
+ if not page.is_file(): page=Path(__file__).resolve().parents[1]/"desktop"/"home.html"
+ if not page.is_file(): return jsonify(error="Desktop connection page is missing."),404
+ return send_file(page)
+@app.get("/api/desktop/setup-code")
+def desktop_setup_code():
+ if request.remote_addr not in ("127.0.0.1","::1"): return jsonify(error="Local desktop access only."),403
+ if account() is not None: return jsonify(error="Administrator account already exists."),404
+ try: return jsonify(setup_code=SETUPFILE.read_text(encoding="utf-8").strip())
+ except OSError: return jsonify(error="First-run setup code is unavailable."),404
 @app.get("/api/auth/status")
 def auth_status():
  data=account()
