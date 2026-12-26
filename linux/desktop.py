@@ -39,7 +39,7 @@ def shutdown_managed_servers() -> None:
     for slug, process in list(manager.PAPER.items()):
         if process and process.poll() is None:
             try:
-                process.stdin.write("stop\\n")
+                process.stdin.write("stop\n")
                 process.stdin.flush()
                 process.wait(timeout=60)
             except Exception:
