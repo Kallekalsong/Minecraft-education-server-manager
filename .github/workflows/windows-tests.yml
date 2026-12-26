@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - "app.py"
+      - "desktop.py"
+      - "requirements-desktop.txt"
       - "docs/**"
       - "tests/**"
       - "requirements.txt"
@@ -30,24 +32,31 @@ jobs:
         with:
           node-version: "22"
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r requirements-desktop.txt
       - name: Python syntax
-        run: python -m compileall -q app.py
+        run: python -m compileall -q app.py desktop.py
       - name: Windows companion API tests
         run: python -m unittest discover -s tests -v
       - name: Dashboard JavaScript syntax
         run: node --check docs/app.js
       - name: Build Windows executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name MinecraftServerManager --add-data "docs;docs" app.py
+      - name: Build Windows desktop application
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name BlockPilotDesktop --collect-all webview --add-data "docs;docs" desktop.py
       - name: Verify executable
         shell: pwsh
         run: |
           if (!(Test-Path "dist/MinecraftServerManager.exe")) {
             throw "PyInstaller did not produce the Windows executable."
           }
-          Get-Item "dist/MinecraftServerManager.exe" | Select-Object Name, Length
+          if (!(Test-Path "dist/BlockPilotDesktop.exe")) {
+            throw "PyInstaller did not produce the native desktop executable."
+          }
+          Get-Item "dist/MinecraftServerManager.exe", "dist/BlockPilotDesktop.exe" | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: BlockPilot-Windows-EXE-validation
-          path: dist/MinecraftServerManager.exe
+          path: |
+            dist/MinecraftServerManager.exe
+            dist/BlockPilotDesktop.exe
           if-no-files-found: error
