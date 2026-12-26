@@ -425,7 +425,7 @@ def upload_mod(slug):
   return jsonify(error="Mods can only be installed in Forge worlds. Paper worlds use plugins."),409
  if alive(PAPER,slug): return jsonify(error="Stop this Forge world before installing or removing mods."),409
  f=request.files.get("file")
- if not f or not f.filename or Path(f.filename).name!=f.filename or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,180}\\.jar",f.filename,re.I):
+ if not f or not f.filename or Path(f.filename).name!=f.filename or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,180}\.jar",f.filename,re.I):
   return jsonify(error="Choose a valid .jar mod file."),400
  dest=p/"mods"; dest.mkdir(exist_ok=True); target=dest/f.filename
  if target.exists(): return jsonify(error="A mod with that filename already exists; refusing to overwrite."),409
