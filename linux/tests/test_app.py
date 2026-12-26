@@ -19,6 +19,14 @@ class Tests(unittest.TestCase):
   self.h={"X-CSRF-Token":login.json["csrf"]}
  def create(self,name,port):
   return self.client.post("/api/worlds",headers=self.h,json={"name":name,"port":port,"bedrock_port":19132+(port-25671)})
+ def test_desktop_connection_hub_is_served(self):
+  import importlib,types
+  from unittest.mock import patch
+  with patch.dict(sys.modules,{"webview":types.SimpleNamespace()}):
+   importlib.import_module("desktop")
+  response=self.client.get("/desktop")
+  self.assertEqual(response.status_code,200)
+  self.assertIn(b"Remote server",response.data)
  def test_health(self):
   self.assertEqual(self.client.get("/api/desktop/setup-code").status_code,404)
   response=self.client.get("/api/health")
