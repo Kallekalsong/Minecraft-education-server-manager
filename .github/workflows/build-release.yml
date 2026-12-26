@@ -34,7 +34,7 @@ jobs:
       - name: Build Windows Hosted edition
         run: pyinstaller --noconfirm --clean --onefile --windowed --name MinecraftServerManager --add-data "docs;docs" app.py
       - name: Build Windows Desktop edition
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name BlockPilotDesktop --collect-all webview --add-data "docs;docs" --add-data "desktop;desktop" --distpath dist-desktop --workpath build-desktop desktop.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name BlockPilotDesktop --collect-all webview --collect-all pystray --collect-all PIL --hidden-import pystray._win32 --add-data "docs;docs" --distpath dist-desktop --workpath build-desktop desktop.py
       - name: Generate checksums
         shell: pwsh
         run: |
