@@ -175,7 +175,7 @@ def list_worlds():
     # The configured legacy server remains available as the default world.
     items.append({"id":"default","name":"Default server","type":"paper","path":str(Path(cfg["server_dir"])),"running":alive("paper")})
     for path in sorted(root.iterdir()):
-        if path.is_dir() and ((path/"run.bat").is_file() or list(path.glob("*.jar"))):
+        if path.is_dir() and ((path/"run.bat").is_file() or list(path.glob("*.jar")) or (path/"blockpilot-world.json").is_file()):
             info=world_info(path);info.update(running=world_alive(path.name),path=str(path));items.append(info)
     return jsonify(worlds=items)
 @app.post("/api/worlds")
