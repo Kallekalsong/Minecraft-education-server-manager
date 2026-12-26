@@ -222,6 +222,30 @@ class ManagerApiTests(unittest.TestCase):
         finally:
             manager.app.config.pop("DESKTOP_MODE", None)
 
+    def test_desktop_close_sends_graceful_shutdown_commands(self):
+        import importlib
+        import types
+        import sys
+        from unittest.mock import patch
+        with patch.dict(sys.modules, {"webview": types.SimpleNamespace()}):
+            desktop = importlib.import_module("desktop")
+
+        class ClosableProcess:
+            def __init__(self):
+                self.stdin = FakeStdin()
+                self.returncode = None
+            def poll(self):
+                return self.returncode
+            def wait(self, timeout=None):
+                self.returncode = 0
+                return 0
+
+        geyser, paper = ClosableProcess(), ClosableProcess()
+        manager.processes.update(geyser=geyser, paper=paper)
+        desktop.shutdown_managed_servers()
+        self.assertEqual(geyser.stdin.commands, ["geyser shutdown\\n"])
+        self.assertEqual(paper.stdin.commands, ["stop\\n"])
+
     def test_paper_version_discovery(self):
         versions = ["1.21.11", "1.21.10"]
         with patch.object(manager, "paper_versions", return_value=versions):
