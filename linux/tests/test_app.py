@@ -390,6 +390,48 @@ class Tests(unittest.TestCase):
   finally:
    target.unlink(missing_ok=True)
    for backup in self.app.JARS.glob("paper.jar.backup-*"): backup.unlink(missing_ok=True)
+
+ def test_world_files_reports_plugins_for_paper(self):
+  w=self.create("File List Paper",25721).json["world"]
+  r=self.client.get(f"/api/worlds/{w['id']}/files",headers=self.h)
+  self.assertEqual(r.status_code,200)
+  self.assertEqual(r.json["kind"],"plugins")
+  self.assertEqual(r.json["files"],[])
+ def test_forge_mod_upload_and_listing(self):
+  world_id="forge-mod-test"; root=Path(self.tmp.name)/"worlds"/world_id
+  root.mkdir(parents=True,exist_ok=True)
+  (root/"run.sh").write_text("#!/bin/bash\\n")
+  (root/"blockpilot.json").write_text(json.dumps({"name":"Forge Mod Test","type":"forge","port":25722,"bedrock_port":19122,"created":"2026-01-03"}))
+  try:
+   endpoint=f"/api/worlds/{world_id}"
+   uploaded=self.client.post(endpoint+"/mods",headers=self.h,data={"file":(io.BytesIO(b"mod jar"),"example-mod.jar")},content_type="multipart/form-data")
+   self.assertEqual(uploaded.status_code,200,uploaded.json)
+   listed=self.client.get(endpoint+"/files",headers=self.h)
+   self.assertEqual(listed.json["kind"],"mods")
+   self.assertEqual(listed.json["files"],["example-mod.jar"])
+   removed=self.client.delete(endpoint+"/files/mods/example-mod.jar",headers=self.h)
+   self.assertEqual(removed.status_code,200,removed.json)
+   self.assertFalse((root/"mods"/"example-mod.jar").exists())
+  finally:
+   import shutil
+   shutil.rmtree(root,ignore_errors=True)
+ def test_mod_upload_rejects_paper_world(self):
+  w=self.create("Paper Reject Mod",25723).json["world"]
+  response=self.client.post(f"/api/worlds/{w['id']}/mods",headers=self.h,data={"file":(io.BytesIO(b"mod"),"example.jar")},content_type="multipart/form-data")
+  self.assertEqual(response.status_code,409)
+ def test_mod_upload_rejects_path_traversal_and_non_jar(self):
+  world_id="forge-mod-invalid"; root=Path(self.tmp.name)/"worlds"/world_id
+  root.mkdir(parents=True,exist_ok=True)
+  (root/"run.sh").write_text("#!/bin/bash\\n")
+  (root/"blockpilot.json").write_text(json.dumps({"name":"Forge Invalid","type":"forge","port":25724,"bedrock_port":19124}))
+  try:
+   for name in ("../escape.jar","not-a-mod.txt"):
+    response=self.client.post(f"/api/worlds/{world_id}/mods",headers=self.h,data={"file":(io.BytesIO(b"x"),name)},content_type="multipart/form-data")
+    self.assertEqual(response.status_code,400,(name,response.json))
+  finally:
+   import shutil
+   shutil.rmtree(root,ignore_errors=True)
+
 if __name__=="__main__": unittest.main()
 
 # Regression coverage includes explicit EULA endpoint persistence.
