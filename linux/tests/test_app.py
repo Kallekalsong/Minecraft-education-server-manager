@@ -390,6 +390,37 @@ class Tests(unittest.TestCase):
   finally:
    target.unlink(missing_ok=True)
    for backup in self.app.JARS.glob("paper.jar.backup-*"): backup.unlink(missing_ok=True)
+
+ def test_addon_import_installs_only_resource_pack_and_reports_behavior_pack(self):
+  import io,zipfile
+  def pack(name,kind):
+   b=io.BytesIO()
+   with zipfile.ZipFile(b,"w") as z:
+    z.writestr("manifest.json",json.dumps({"header":{"name":name,"uuid":"00000000-0000-0000-0000-000000000001"},"modules":[{"type":kind,"uuid":"00000000-0000-0000-0000-000000000002","version":[1,0,0]}]}))
+   return b.getvalue()
+  w=self.create("Addon Import",25731).json["world"]
+  addon=io.BytesIO()
+  with zipfile.ZipFile(addon,"w") as z:
+   z.writestr("helicopter/RP.mcpack",pack("Helicopter Resources","resources"))
+   z.writestr("helicopter/BP.mcpack",pack("Helicopter Behavior","data"))
+  response=self.client.post("/api/worlds/"+w["id"]+"/addons",headers=self.h,
+    data={"file":(io.BytesIO(addon.getvalue()),"helicopter.mcaddon")},content_type="multipart/form-data")
+  self.assertEqual(response.status_code,200,response.json)
+  self.assertEqual(response.json["resource_packs"],1)
+  self.assertEqual(response.json["behavior_packs_detected"],1)
+  self.assertEqual(response.json["behavior_packs_installed"],0)
+  self.assertTrue((self.app.folder(w["id"])/"edugeyser"/"packs"/"RP.mcpack").is_file())
+  self.assertIn("cannot execute Bedrock behavior packs",response.json["limitation"])
+ def test_addon_import_rejects_forge_world(self):
+  root=Path(self.tmp.name)/"worlds"/"forge-addon-test"
+  root.mkdir(parents=True,exist_ok=True)
+  (root/"run.sh").write_text("#!/bin/bash\\n")
+  (root/"blockpilot.json").write_text(json.dumps({"name":"Forge Addon Test","type":"forge","port":25732,"bedrock_port":19192}))
+  response=self.client.post("/api/worlds/forge-addon-test/addons",headers=self.h,
+    data={"file":(io.BytesIO(b"fake"),"addon.mcaddon")},content_type="multipart/form-data")
+  self.assertEqual(response.status_code,409)
+  self.assertIn("Forge",response.json["error"])
+
 if __name__=="__main__": unittest.main()
 
 # Regression coverage includes explicit EULA endpoint persistence.
