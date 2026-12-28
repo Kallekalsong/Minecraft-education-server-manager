@@ -417,6 +417,83 @@ def plugins(slug):
  dest=p/"plugins"; dest.mkdir(exist_ok=True); target=dest/f.filename
  if target.exists(): return jsonify(error="File already exists; refusing to overwrite."),409
  f.save(target); return jsonify(ok=True,message="Plugin uploaded. The Floodgate plugin is required for EduGeyser authentication.")
+
+@app.post("/api/worlds/<slug>/addons")
+def import_bedrock_addon(slug):
+ try: p,m=meta(slug)
+ except Exception: return jsonify(error="World not found."),404
+ if m.get("type")=="forge" or (p/"run.sh").is_file():
+  return jsonify(error="Bedrock add-on import is only available for Paper + EduGeyser worlds. Forge uses a different compatibility path."),409
+ if alive(PAPER,slug) or alive(BRIDGE,slug):
+  return jsonify(error="Stop the Paper world and Education bridge before importing add-ons."),409
+ upload=request.files.get("file")
+ if not upload or not upload.filename or Path(upload.filename).name!=upload.filename:
+  return jsonify(error="Choose a .mcaddon or .mcpack file."),400
+ suffix=Path(upload.filename).suffix.lower()
+ if suffix not in (".mcaddon",".mcpack"):
+  return jsonify(error="Only .mcaddon and .mcpack files are supported."),400
+ import io,zipfile
+ raw=upload.read(256*1024*1024+1)
+ if not raw or len(raw)>256*1024*1024:
+  return jsonify(error="Add-on archive must be between 1 byte and 256 MB."),413
+ def inspect_pack(blob):
+  try:
+   with zipfile.ZipFile(io.BytesIO(blob)) as z:
+    infos=z.infolist()
+    if len(infos)>10000 or sum(x.file_size for x in infos)>512*1024*1024:
+     raise ValueError("Archive contents exceed the safety limit.")
+    candidates=[x for x in infos if x.filename.replace("\\","/").endswith("/manifest.json") or x.filename=="manifest.json"]
+    if not candidates: return None
+    info=min(candidates,key=lambda x:len(x.filename))
+    if info.file_size>2*1024*1024: raise ValueError("Pack manifest is unexpectedly large.")
+    manifest=json.loads(z.read(info).decode("utf-8-sig"))
+    modules=manifest.get("modules",[])
+    kinds={x.get("type") for x in modules if isinstance(x,dict)}
+    header=manifest.get("header",{})
+    return {"name":str(header.get("name") or "Unnamed pack")[:100],
+            "uuid":str(header.get("uuid") or ""),
+            "resource":"resources" in kinds,"behavior":"data" in kinds}
+  except zipfile.BadZipFile: return None
+  except (UnicodeDecodeError,json.JSONDecodeError,KeyError,TypeError) as e:
+   raise ValueError("A pack contains an invalid manifest.") from e
+ entries=[]
+ if suffix==".mcpack":
+  result=inspect_pack(raw)
+  if result: entries.append((upload.filename,raw,result))
+ else:
+  try:
+   with zipfile.ZipFile(io.BytesIO(raw)) as outer:
+    infos=outer.infolist()
+    if len(infos)>10000 or sum(x.file_size for x in infos)>512*1024*1024:
+     raise ValueError("Add-on contents exceed the safety limit.")
+    for info in infos:
+     if not info.is_dir() and info.filename.lower().endswith(".mcpack"):
+      if info.file_size>128*1024*1024: raise ValueError("An embedded pack exceeds the 128 MB safety limit.")
+      blob=outer.read(info); result=inspect_pack(blob)
+      if result: entries.append((Path(info.filename).name,blob,result))
+  except zipfile.BadZipFile:
+   return jsonify(error="The .mcaddon file is not a valid ZIP archive."),400
+ if not entries: return jsonify(error="No valid Bedrock pack manifest was found in this file."),400
+ resource=[x for x in entries if x[2]["resource"]]
+ behavior=[x for x in entries if x[2]["behavior"]]
+ packs=p/"edugeyser"/"packs"
+ packs.mkdir(parents=True,exist_ok=True)
+ installed=[]
+ for filename,blob,info in resource:
+  base=re.sub(r"[^A-Za-z0-9._-]+","-",Path(filename).stem).strip(".-_")[:60] or "resource-pack"
+  target=packs/(base+".mcpack")
+  if target.exists(): return jsonify(error="A resource pack named "+target.name+" is already installed. Remove or rename it before retrying."),409
+  tmp=packs/("."+base+"-"+secrets.token_hex(4)+".tmp")
+  try:
+   with tmp.open("xb") as stream: stream.write(blob); stream.flush(); os.fsync(stream.fileno())
+   os.replace(tmp,target)
+  finally: tmp.unlink(missing_ok=True)
+  installed.append({"name":info["name"],"file":target.name})
+ return jsonify(ok=True,installed=installed,resource_packs=len(installed),
+                behavior_packs_detected=len(behavior),behavior_packs_installed=0,
+                message=("Installed "+str(len(installed))+" Bedrock resource pack(s) into this world's EduGeyser packs folder. Restart the Education bridge before reconnecting." if installed else "No resource pack was found to send to clients."),
+                limitation=("This add-on also contains "+str(len(behavior))+" behavior pack(s). Paper/EduGeyser cannot execute Bedrock behavior packs, so helicopter gameplay is NOT installed." if behavior else "No behavior pack was detected."))
+
 @app.delete("/api/worlds/<slug>")
 def delete(slug):
  try: p,m=meta(slug)
