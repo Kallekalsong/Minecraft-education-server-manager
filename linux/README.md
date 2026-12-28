@@ -66,6 +66,12 @@ The manager copies the key into both the Paper Floodgate plugin key path and Edu
 
 Each world uses its own Paper port bound to 127.0.0.1 and a separate Bedrock port bound on the network. The Paper backend uses online-mode=false because Floodgate performs authentication through the local EduGeyser bridge; do not expose the Paper port. Allow the chosen Bedrock port through your firewall for both UDP and TCP if your EduGeyser build requires both.
 
+## Bedrock add-on imports (Paper + EduGeyser)
+
+Open a Paper world's Manage panel and choose **Import Bedrock add-on** to upload a `.mcaddon` or `.mcpack`. BlockPilot reads the pack manifests and copies Bedrock resource packs into that world's `edugeyser/packs` directory; restart the Education bridge before reconnecting so EduGeyser sends the packs to clients.
+
+Important: this imports only the visual/resource-pack part. Paper is a Java server and EduGeyser forwards Bedrock resource packs; neither executes Bedrock behavior packs. Behavior packs are reported as unsupported and are not installed. Therefore this importer alone does **not** make a Bedrock helicopter, vehicle, or other behavior-driven add-on functional on the Paper server. A Java-side implementation or a compatible Bedrock server is still required for those gameplay mechanics. Forge worlds are intentionally excluded.
+
 ## World management
 
 Create worlds with separate Java and Bedrock ports, game mode, difficulty and seed. Accept the Minecraft EULA explicitly per world. Start Paper; when it is ready, BlockPilot launches EduGeyser automatically if all bridge assets are uploaded. Forge worlds use their own run.sh and do not launch the Paper bridge. You can also start the bridge separately from the world card. Stop sends a graceful Paper stop and signals EduGeyser to exit.
